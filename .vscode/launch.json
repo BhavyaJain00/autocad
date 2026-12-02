@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run AI Copilot in Blender 5.3",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe",
+      "cwd": "${workspaceFolder}/blender-copilot",
+      "preLaunchTask": "Run AI Copilot in Blender 5.3"
+    },
+    {
+      "name": "Run Universal AI Copilot (All Software)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${env:LOCALAPPDATA}/UniversalCopilot/bin/UniversalCopilotHost.exe",
+      "cwd": "${workspaceFolder}/universal-copilot",
+      "preLaunchTask": "Rebuild & Install Universal AI Copilot"
+    }
+  ]
+}

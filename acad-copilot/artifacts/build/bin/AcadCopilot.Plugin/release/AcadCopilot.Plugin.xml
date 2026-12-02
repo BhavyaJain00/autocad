@@ -4386,6 +4386,9 @@
             <see cref="T:AcadCopilot.Core.Drafting.RunCommandsReport"/>), the created / changed / erased counts, warnings, and capture_view's picture.
             </summary>
         </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.ToolActivityItem.PictureImage">
+            <summary>The picture as the tool returned it (the web panel loads these bytes), or null.</summary>
+        </member>
         <member name="T:AcadCopilot.Plugin.ViewModels.ActivityGroupItem">
             <summary>A "CAD activity" group: consecutive tool calls between assistant messages.</summary>
         </member>
@@ -6734,6 +6737,36 @@
             InitializeComponent
             </summary>
         </member>
+        <member name="T:AcadCopilot.Plugin.Views.ICopilotPaneView">
+            <summary>
+            The chat pane in the AI Copilot palette: the WPF pane (<see cref="T:AcadCopilot.Plugin.Views.CopilotPane"/>) or the web pane
+            (<see cref="T:AcadCopilot.Plugin.Web.WebCopilotPane"/>, WebView2). Both run the same view models.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Views.ICopilotPaneView.Shell">
+            <summary>The chat tabs.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Views.ICopilotPaneView.Layout">
+            <summary>The Focus button and the drawing-area settings.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Views.ICopilotPaneView.ViewModel">
+            <summary>The selected tab.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Views.ICopilotPaneView.Theme">
+            <summary>The theme currently applied.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.ICopilotPaneView.ApplyTheme(AcadCopilot.Plugin.Resources.PanelTheme)">
+            <summary>Re-colors the pane (UI thread).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.ICopilotPaneView.ShowSession(System.String)">
+            <summary>Shows the tab of chat session <paramref name="sessionId"/>.</summary>
+        </member>
+        <member name="T:AcadCopilot.Plugin.Views.CopilotShellFactory">
+            <summary>Creates the panel's view models the same way for both panes.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.CopilotShellFactory.Create(AcadCopilot.Core.Panel.ICopilotBackend,AcadCopilot.Plugin.Views.CopilotPaneOptions,System.Windows.Threading.Dispatcher)">
+            <summary>The tabs view model and the drawing-area view model for <paramref name="backend"/>.</summary>
+        </member>
         <member name="T:AcadCopilot.Plugin.Views.MarkdownView">
             <summary>
             Read-only, selectable rich text showing basic Markdown (headings, paragraphs, bold/italic/strike, inline code,
@@ -7343,6 +7376,179 @@
         </member>
         <member name="M:AcadCopilot.Plugin.Voice.WinRtSpeechEngine.Dispose">
             <inheritdoc />
+        </member>
+        <member name="T:AcadCopilot.Plugin.Web.WebCopilotPane">
+            <summary>
+            The AI Copilot chat pane as a web page (web-panel, Next.js) in WebView2. The page is served from the plug-in's web\
+            folder at https://acadcopilot.panel/; the same view models as the WPF pane run underneath and
+            <see cref="T:AcadCopilot.Plugin.Web.WebPanelBridge"/> mirrors them to the page and runs its commands.
+            </summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Web.WebCopilotPane.PanelHost">
+            <summary>Host name the page is served from.</summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Web.WebCopilotPane.PanelVariable">
+            <summary>Environment variable: "wpf" forces the WPF pane.</summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Web.WebCopilotPane.DevToolsVariable">
+            <summary>Environment variable: "1" enables the WebView2 developer tools (F12).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.#ctor(AcadCopilot.Core.Panel.ICopilotBackend,AcadCopilot.Plugin.Views.CopilotPaneOptions,System.String)">
+            <summary>Creates the pane; the page loads when the pane is first shown.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebCopilotPane.Shell">
+            <inheritdoc />
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebCopilotPane.Layout">
+            <inheritdoc />
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebCopilotPane.ViewModel">
+            <inheritdoc />
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebCopilotPane.Theme">
+            <inheritdoc />
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.CanUse(System.String@,System.String@)">
+            <summary>
+            True when the web pane can be used: not switched off with ACADCOPILOT_PANEL=wpf, the page is next to the plug-in
+            (web\index.html) and the WebView2 runtime is installed. <paramref name="reason"/> says why not.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.ApplyTheme(AcadCopilot.Plugin.Resources.PanelTheme)">
+            <inheritdoc />
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.ShowSession(System.String)">
+            <inheritdoc />
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.AcadCopilot#Plugin#Web#IWebPanelChannel#PostJson(System.String)">
+            <inheritdoc />
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:AcadCopilot.Plugin.Web.IWebPanelChannel">
+            <summary>Where the bridge posts JSON messages (WebView2's PostWebMessageAsJson; a fake in tests).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.IWebPanelChannel.PostJson(System.String)">
+            <summary>Posts one JSON message to the page.</summary>
+        </member>
+        <member name="T:AcadCopilot.Plugin.Web.WebPanelBridge">
+            <summary>
+            Connects the web panel to the panel's view models: posts a <see cref="T:AcadCopilot.Plugin.Web.WebSnapshot"/> whenever what the page shows
+            changed (checked a few times a second, faster while a chat works) and runs the page's commands. UI thread only.
+            </summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Web.WebPanelBridge.FastInterval">
+            <summary>Check interval while a chat works, a recording or the microphone runs, or just after a command.</summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Web.WebPanelBridge.SlowInterval">
+            <summary>Check interval when nothing happens.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelBridge.#ctor(AcadCopilot.Plugin.ViewModels.CopilotPanelViewModel,AcadCopilot.Plugin.ViewModels.FocusLayoutViewModel,System.Windows.Threading.Dispatcher,AcadCopilot.Plugin.Web.IWebPanelChannel,System.Func{System.Boolean},AcadCopilot.Plugin.Web.WebPanelMedia,AcadCopilot.Plugin.QuickAsk.QuickAskOptions,System.Action{System.Uri})">
+            <summary>Creates the bridge (nothing is posted until the page says it is ready).</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebPanelBridge.IsReady">
+            <summary>True once the page said it is ready (snapshots are posted from then on).</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebPanelBridge.PostedCount">
+            <summary>Snapshots posted so far (tests).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelBridge.OnMessage(System.String,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>
+            A message from the page (JSON text of a HostCommand) and the paths of files sent with it. Commands run on the
+            dispatcher after the WebView2 event returns, so a command that opens a dialog never blocks WebView2.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelBridge.Run(System.Text.Json.JsonElement,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>Runs a command now (UI thread) and posts the new state.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelBridge.Flush(System.Boolean)">
+            <summary>Posts the snapshot if it changed (or always with <paramref name="force"/>).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelBridge.PostToast(System.String,System.Boolean)">
+            <summary>Shows a short message over the message box.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelBridge.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:AcadCopilot.Plugin.Web.WebPanelCommandHandler">
+            <summary>
+            Runs the web panel's commands (web-panel/src/lib/host/protocol.ts, HostCommand) on the panel's view models, through the
+            same commands and properties the WPF panel binds to. Call on the UI thread.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelCommandHandler.#ctor(AcadCopilot.Plugin.ViewModels.CopilotPanelViewModel,AcadCopilot.Plugin.ViewModels.FocusLayoutViewModel,AcadCopilot.Plugin.Web.WebPanelSnapshotBuilder,AcadCopilot.Plugin.QuickAsk.QuickAskOptions)">
+            <summary>
+            Runs the web panel's commands (web-panel/src/lib/host/protocol.ts, HostCommand) on the panel's view models, through the
+            same commands and properties the WPF panel binds to. Call on the UI thread.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebPanelCommandHandler.Toast">
+            <summary>Short message for the page ("toast"): text, is error.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebPanelCommandHandler.OpenUrl">
+            <summary>Opens an http(s) link in the user's browser.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelCommandHandler.Handle(System.Text.Json.JsonElement,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>Runs <paramref name="command"/>; <paramref name="files"/> are the paths of dropped files (attach.files).</summary>
+            <returns>False for an unknown or malformed command.</returns>
+        </member>
+        <member name="T:AcadCopilot.Plugin.Web.WebPanelJson">
+            <summary>JSON settings of the web panel messages.</summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Web.WebPanelJson.Version">
+            <summary>Protocol version both sides check.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebPanelJson.Options">
+            <summary>camelCase, nulls written (the page expects every field).</summary>
+        </member>
+        <member name="T:AcadCopilot.Plugin.Web.WebIdRegistry">
+            <summary>Stable string ids for view-model objects (tabs, items, rows, queue entries) while they live.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebIdRegistry.IdOf(System.Object)">
+            <summary>The id of <paramref name="item"/> ("i12"), made on first use.</summary>
+        </member>
+        <member name="T:AcadCopilot.Plugin.Web.WebPanelMedia">
+            <summary>Pictures and attachment previews the page loads from https://acadcopilot.media/ (see <see cref="T:AcadCopilot.Plugin.Web.WebCopilotPane"/>).</summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Web.WebPanelMedia.Host">
+            <summary>Host name the page requests media from.</summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Web.WebPanelMedia.MaxPreviewBytes">
+            <summary>Largest attachment served as a preview.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelMedia.PictureUrl(System.String,AcadCopilot.Core.Tools.ToolImage)">
+            <summary>URL of a capture_view picture, registered under <paramref name="key"/>.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelMedia.FileUrl(System.String,System.String)">
+            <summary>URL of an attached image file (only attached files are ever served).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelMedia.Resolve(System.String)">
+            <summary>Bytes and MIME type for a media URL path ("/picture/i3"), or null.</summary>
+        </member>
+        <member name="T:AcadCopilot.Plugin.Web.WebPanelSnapshotBuilder">
+            <summary>
+            Builds the <see cref="T:AcadCopilot.Plugin.Web.WebSnapshot"/> the web panel renders from the panel's view models. Pure reads: nothing in the
+            view models changes, except that the composer text version moves on when the host changed the text itself.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelSnapshotBuilder.#ctor(AcadCopilot.Plugin.Web.WebIdRegistry,AcadCopilot.Plugin.Web.WebPanelMedia)">
+            <summary>
+            Builds the <see cref="T:AcadCopilot.Plugin.Web.WebSnapshot"/> the web panel renders from the panel's view models. Pure reads: nothing in the
+            view models changes, except that the composer text version moves on when the host changed the text itself.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebPanelSnapshotBuilder.Product">
+            <summary>Product shown in the header.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebPanelSnapshotBuilder.Ids">
+            <summary>Id registry shared with the command handler.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelSnapshotBuilder.NoteComposerFromPage(AcadCopilot.Plugin.ViewModels.ChatViewModel,System.String)">
+            <summary>The page set the message box of <paramref name="tab"/> to <paramref name="text"/> (no version change).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelSnapshotBuilder.Build(AcadCopilot.Plugin.ViewModels.CopilotPanelViewModel,AcadCopilot.Plugin.ViewModels.FocusLayoutViewModel,System.Boolean,AcadCopilot.Plugin.QuickAsk.QuickAskOptions)">
+            <summary>The snapshot of <paramref name="shell"/>.</summary>
         </member>
         <member name="T:System.Text.RegularExpressions.Generated.Sizes_0">
             <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the Sizes method.</summary>

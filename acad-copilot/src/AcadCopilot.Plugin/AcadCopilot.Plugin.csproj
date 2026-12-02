@@ -23,7 +23,7 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="Exists('$(AcadInstallDir)accoremgd.dll')">
     <Reference Include="accoremgd">
       <HintPath>$(AcadInstallDir)accoremgd.dll</HintPath>
       <Private>false</Private>
@@ -42,6 +42,12 @@
     </Reference>
   </ItemGroup>
 
+  <ItemGroup Condition="!Exists('$(AcadInstallDir)accoremgd.dll')">
+    <PackageReference Include="AutoCAD.NET" Version="25.0.1" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="AutoCAD.NET.Core" Version="25.0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="AutoCAD.NET.Model" Version="25.0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\AcadCopilot.Core\AcadCopilot.Core.csproj" />
     <!--
@@ -57,14 +63,38 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="AcadCopilot.Plugin.Ui.Tests" />
-    <InternalsVisibleTo Include="BlenderCopilot.Host" />
-    <InternalsVisibleTo Include="BlenderCopilotHost" />
   </ItemGroup>
 
   <!-- Voice input, offline fallback: Windows Speech Recognition (SAPI desktop dictation). -->
   <ItemGroup>
     <PackageReference Include="System.Speech" Version="10.0.15" />
   </ItemGroup>
+
+  <!--
+    Web panel (Web/WebCopilotPane.cs): WebView2 hosts ..\..\web-panel's static export, copied to $(OutDir)web\.
+    AutoCAD does not ship the WebView2 .NET assemblies, so they go next to the plug-in with the native loader.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <WebPanelOut>$(MSBuildThisFileDirectory)..\..\web-panel\out\</WebPanelOut>
+  </PropertyGroup>
+
+  <!-- AutoCAD loads the plug-in without its .deps.json: put WebView2Loader.dll next to the plug-in (WebCopilotPane points WebView2 there). -->
+  <Target Name="CopyWebView2Loader" AfterTargets="Build" Condition="Exists('$(OutDir)runtimes\win-x64\native\WebView2Loader.dll')">
+    <Copy SourceFiles="$(OutDir)runtimes\win-x64\native\WebView2Loader.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- The built web panel (npm run build in web-panel writes out\). Without it the plug-in uses the WPF panel. -->
+  <Target Name="CopyWebPanel" AfterTargets="Build" Condition="Exists('$(WebPanelOut)index.html')">
+    <ItemGroup>
+      <_WebPanelFile Include="$(WebPanelOut)**\*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(OutDir)web" />
+    <Copy SourceFiles="@(_WebPanelFile)" DestinationFiles="@(_WebPanelFile->'$(OutDir)web\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="false" />
+  </Target>
 
   <!--
     AutoCAD loads the plug-in without its .deps.json, so the dependencies next to AcadCopilot.Plugin.dll are used as they

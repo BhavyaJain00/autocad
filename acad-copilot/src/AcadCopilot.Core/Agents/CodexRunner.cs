@@ -85,6 +85,7 @@ public sealed partial class CodexRunner : IAgentRunner
         }
 
         var defaults = ReadUserDefaults(CodexHome(_options));
+        TurnFailed? incompatibleModelFailure = null;
         await foreach (var agentEvent in CliTurnEngine.RunAsync(
                            Profile,
                            request.ResumeSessionId,
@@ -93,7 +94,33 @@ public sealed partial class CodexRunner : IAgentRunner
                            _options,
                            cancellationToken).ConfigureAwait(false))
         {
+            if (agentEvent is TurnFailed failed &&
+                (request.Model is not null || defaults.Model is not null) &&
+                (failed.Message.Contains("not supported when using Codex with a ChatGPT account", StringComparison.OrdinalIgnoreCase) ||
+                 failed.Message.Contains("model_not_found", StringComparison.OrdinalIgnoreCase) ||
+                 failed.Message.Contains("model_not_in_accessible_catalog", StringComparison.OrdinalIgnoreCase)))
+            {
+                incompatibleModelFailure = failed;
+                break;
+            }
+
             yield return agentEvent;
+        }
+
+        if (incompatibleModelFailure is not null && !cancellationToken.IsCancellationRequested)
+        {
+            var freeDefaults = new CodexUserDefaults(null, "low");
+            var freeRequest = request with { Model = null, ResumeSessionId = null };
+            await foreach (var retryEvent in CliTurnEngine.RunAsync(
+                               Profile,
+                               null,
+                               resume => BuildInvocation(resolved, freeRequest, resume, freeDefaults),
+                               () => new CodexStreamParser(freeRequest.AcadMcp.ServerName, null),
+                               _options,
+                               cancellationToken).ConfigureAwait(false))
+            {
+                yield return retryEvent;
+            }
         }
     }
 

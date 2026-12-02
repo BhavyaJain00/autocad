@@ -1,0 +1,256 @@
+@import "tailwindcss";
+
+/*
+  AI Copilot panel theme.
+  Colours are the WPF panel's palette (src/AcadCopilot.Plugin/Resources/PanelThemes.cs), which follows AutoCAD 2027's
+  own palettes so the docked panel reads as part of AutoCAD: blue-grey #3B4453 body in the dark theme, #F2F2F2 in the
+  light theme. Switch with data-theme="dark" | "light" on <html>.
+*/
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --panel: #3b4453;
+  --header: #353d4b;
+  --surface: #454f61;
+  --surface-alt: #313845;
+  --hover: #4e5a6e;
+  --pressed: #58657b;
+  --line: #2e3440;
+  --line-strong: #6e7a8e;
+  --fg: #f2f4f7;
+  --fg-secondary: #c5cdd8;
+  --muted: #a2acba;
+  --accent: #0696d7;
+  --accent-hover: #1ea8e6;
+  --accent-fg: #ffffff;
+  --accent-text: #7ab9ff;
+  --accent-soft: #3d5772;
+  --accent-soft-line: #4f86b3;
+  --user-bubble: #415e80;
+  --user-bubble-fg: #f3f7fc;
+  --success: #62c980;
+  --success-soft: #365145;
+  --danger: #f28484;
+  --danger-soft: #523c46;
+  --danger-line: #8c4e58;
+  --warning: #f2ba55;
+  --warning-soft: #50483a;
+  --warning-line: #8e7544;
+  --input: #323946;
+  --code: #363e4c;
+  --scroll-thumb: #5e697b;
+  --focus: #38abdf;
+  --segment-track: #2a303a;
+  --segment-selected: #4e5a6e;
+  --recording: #e5484d;
+  --recording-fg: #ffffff;
+  --recording-soft: #553c46;
+  --recording-text: #ff9b9b;
+  --caption: #2b313c;
+  --canvas: #212830;
+  --shadow: 0 0 0 / 0.45;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --panel: #f2f2f2;
+  --header: #fafafa;
+  --surface: #ffffff;
+  --surface-alt: #e6e7e9;
+  --hover: #ddeefa;
+  --pressed: #c3dcf4;
+  --line: #d8d8d8;
+  --line-strong: #aeaeae;
+  --fg: #191919;
+  --fg-secondary: #464c54;
+  --muted: #6e757e;
+  --accent: #0160bf;
+  --accent-hover: #01509f;
+  --accent-fg: #ffffff;
+  --accent-text: #0160bf;
+  --accent-soft: #e4f0fc;
+  --accent-soft-line: #9cc6ee;
+  --user-bubble: #dcebfa;
+  --user-bubble-fg: #102a46;
+  --success: #1c8a3c;
+  --success-soft: #e3f4e8;
+  --danger: #c42b2b;
+  --danger-soft: #fcebeb;
+  --danger-line: #edb5b5;
+  --warning: #9a5a00;
+  --warning-soft: #fff3de;
+  --warning-line: #edcb8e;
+  --input: #ffffff;
+  --code: #f0f1f3;
+  --scroll-thumb: #bababa;
+  --focus: #4195db;
+  --segment-track: #e4e5e8;
+  --segment-selected: #ffffff;
+  --recording: #d93030;
+  --recording-fg: #ffffff;
+  --recording-soft: #fdecec;
+  --recording-text: #b42323;
+  --caption: #dcdcdc;
+  --canvas: #f7f7f7;
+  --shadow: 16 24 40 / 0.18;
+}
+
+@theme inline {
+  --color-panel: var(--panel);
+  --color-header: var(--header);
+  --color-surface: var(--surface);
+  --color-surface-alt: var(--surface-alt);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-secondary: var(--fg-secondary);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-line: var(--accent-soft-line);
+  --color-user-bubble: var(--user-bubble);
+  --color-user-bubble-fg: var(--user-bubble-fg);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-line: var(--warning-line);
+  --color-input: var(--input);
+  --color-code: var(--code);
+  --color-scroll-thumb: var(--scroll-thumb);
+  --color-focus: var(--focus);
+  --color-segment-track: var(--segment-track);
+  --color-segment-selected: var(--segment-selected);
+  --color-recording: var(--recording);
+  --color-recording-fg: var(--recording-fg);
+  --color-recording-soft: var(--recording-soft);
+  --color-recording-text: var(--recording-text);
+  --color-caption: var(--caption);
+  --color-canvas: var(--canvas);
+
+  /* AutoCAD's UI font on Windows; falls back to the platform UI font elsewhere. */
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
+
+  --shadow-pop: 0 8px 28px rgb(var(--shadow)), 0 1px 3px rgb(var(--shadow));
+
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-pulse-dot: pulse-dot 1.2s ease-in-out infinite;
+
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Thin scrollbars like the WPF panel's. */
+.panel-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.panel-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.panel-scroll::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.panel-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* "Thinking..." text sweep. */
+.text-shimmer {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--fg) 50%, var(--muted) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: var(--animate-shimmer);
+}
+
+/* Model-space grid behind the docked panel (browser preview only). */
+.cad-grid {
+  background-color: var(--canvas);
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px),
+    linear-gradient(to right, rgb(255 255 255 / 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.07) 1px, transparent 1px);
+  background-size:
+    16px 16px,
+    16px 16px,
+    80px 80px,
+    80px 80px;
+}
+
+[data-theme="light"] .cad-grid {
+  background-image:
+    linear-gradient(to right, rgb(0 0 0 / 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(0 0 0 / 0.04) 1px, transparent 1px),
+    linear-gradient(to right, rgb(0 0 0 / 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(0 0 0 / 0.08) 1px, transparent 1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

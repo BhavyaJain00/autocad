@@ -1,0 +1,14 @@
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\bin\AcadCopilot.Core\release\AcadCopilot.Core.deps.json
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\bin\AcadCopilot.Core\release\AcadCopilot.Core.dll
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\bin\AcadCopilot.Core\release\AcadCopilot.Core.pdb
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\bin\AcadCopilot.Core\release\AcadCopilot.Core.xml
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\AcadCopilot.Core.GeneratedMSBuildEditorConfig.editorconfig
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\AcadCopilot.Core.AssemblyInfoInputs.cache
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\AcadCopilot.Core.AssemblyInfo.cs
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\AcadCopilot.Core.csproj.CoreCompileInputs.cache
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\AcadCopilot.Core.sourcelink.json
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\AcadCopilot.Core.dll
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\refint\AcadCopilot.Core.dll
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\AcadCopilot.Core.xml
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\AcadCopilot.Core.pdb
+c:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\testbuild\obj\AcadCopilot.Core\release\ref\AcadCopilot.Core.dll

@@ -31,3 +31,12 @@ C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\obj\AcadCopilot.Plugin\
 C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\obj\AcadCopilot.Plugin\release\QuickAsk\QuickAskButtonView.g.cs
 C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\obj\AcadCopilot.Plugin\release\QuickAsk\QuickAskBoxView.baml
 C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\obj\AcadCopilot.Plugin\release\QuickAsk\QuickAskButtonView.baml
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\runtimes\win-x64\native\WebView2Loader.dll
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\runtimes\win-arm64\native\WebView2Loader.dll
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\runtimes\win-x86\native\WebView2Loader.dll
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\Microsoft.Web.WebView2.Core.dll
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\Microsoft.Web.WebView2.WinForms.dll
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\Microsoft.Web.WebView2.Wpf.dll
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\Microsoft.Web.WebView2.Core.xml
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\Microsoft.Web.WebView2.WinForms.xml
+C:\Users\pc\Desktop\AUTOCAD\acad-copilot\artifacts\build\bin\AcadCopilot.Plugin\release\Microsoft.Web.WebView2.Wpf.xml

@@ -70,7 +70,7 @@ public sealed record CopilotPaneOptions
 /// The chat panel hosted in AutoCAD's dockable pane: a strip of chat tabs (<see cref="CopilotPanelViewModel"/>) above
 /// the conversation of the selected tab (<see cref="ChatViewModel"/>, the pane's DataContext).
 /// </summary>
-public partial class CopilotPane : UserControl
+public partial class CopilotPane : UserControl, ICopilotPaneView
 {
     private static readonly TimeSpan StatusRefreshAge = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ThemePollInterval = TimeSpan.FromSeconds(2);
@@ -110,27 +110,9 @@ public partial class CopilotPane : UserControl
             _themeTimer.Tick += (_, _) => FollowAcadTheme();
         }
 
-        var filePicker = options.FilePicker ?? new WpfFilePicker();
-        var panelSettings = new PanelSettingsStore(options.PanelSettingsPath);
-        var copilotSettings = new CopilotSettingsStore(options.SettingsPath);
-        var voice = options.EnableVoice ? options.Voice ?? new VoiceInputService() : null;
-        var knowledge = (backend as CopilotBackend)?.Knowledge.Directory ?? AcadCopilot.Core.AppPaths.Knowledge;
-        var hub = backend as ICopilotHub;
-        var quickPrompts = options.EnableQuickPrompts ? new QuickPromptsViewModel(panelSettings) : null;
-        Layout = new FocusLayoutViewModel(options.FocusLayout, panelSettings, problem => Shell?.SelectedTab.ShowNotice(problem, isError: true));
-        Shell = new CopilotPanelViewModel(
-            hub ?? new SingleSessionHub(backend),
-            session => new ChatViewModel(session, Dispatcher, filePicker, panelSettings, copilotSettings, voice)
-            {
-                KnowledgeDirectory = knowledge,
-                FolderOpener = options.OpenFolder,
-                FileRevealer = options.RevealFile,
-                Interaction = options.Interaction,
-                QuickPrompts = quickPrompts,
-                Layout = Layout,
-            },
-            canCreateTabs: hub is not null,
-            recorder: options.Recorder);
+        var created = CopilotShellFactory.Create(backend, options, Dispatcher);
+        Shell = created.Shell;
+        Layout = created.Layout;
         Shell.SelectedTabChanged += (_, _) => ShowSelectedTab();
         TabStrip.DataContext = Shell;
         ShowSelectedTab();

@@ -39,7 +39,7 @@ public sealed class PaletteHost : IDisposable
     private readonly Learning.IUserActionRecorder? _recorder;
     private readonly PaletteStateStore _store;
     private PaletteSet? _paletteSet;
-    private CopilotPane? _pane;
+    private ICopilotPaneView? _pane;
     private PaletteState _state = new();
     private AcadFocusLayout? _focus;
     private bool _frozen;
@@ -80,7 +80,7 @@ public sealed class PaletteHost : IDisposable
     }
 
     /// <summary>The chat pane, once created.</summary>
-    public CopilotPane? Pane => _pane;
+    public ICopilotPaneView? Pane => _pane;
 
     /// <summary>
     /// Creates the palette set with the chat pane (once). Shows it docked right on the very first start, and on later
@@ -96,12 +96,13 @@ public sealed class PaletteHost : IDisposable
         var firstRun = _store.IsFirstRun;
         _state = _store.Load();
         _focus = CreateFocusLayout();
-        _pane = new CopilotPane(_backend, new CopilotPaneOptions
+        var paneOptions = new CopilotPaneOptions
         {
             Recorder = _recorder,
             Interaction = CreateInteraction(),
             FocusLayout = _focus?.Controller,
-        });
+        };
+        _pane = CreatePane(paneOptions);
         var paletteSet = new PaletteSet(Title, PaletteId)
         {
             Style = PaletteSetStyles.ShowCloseButton | PaletteSetStyles.ShowAutoHideButton | PaletteSetStyles.ShowPropertiesMenu,
@@ -109,7 +110,7 @@ public sealed class PaletteHost : IDisposable
             MinimumSize = new System.Drawing.Size((int)MinDockWidth - 20, 320),
             KeepFocus = true,
         };
-        paletteSet.AddVisual(Title, _pane, true);
+        paletteSet.AddVisual(Title, (System.Windows.UIElement)_pane, true);
         paletteSet.StateChanged += OnStateChanged;
         paletteSet.SizeChanged += OnSizeChanged;
         _paletteSet = paletteSet;
@@ -136,6 +137,28 @@ public sealed class PaletteHost : IDisposable
         {
             CopilotLog.Info("Palette created hidden (it was closed last time).");
         }
+    }
+
+    // The web pane (WebView2, web\index.html) when it can run here, else the WPF pane.
+    private ICopilotPaneView CreatePane(CopilotPaneOptions options)
+    {
+        if (Web.WebCopilotPane.CanUse(out var webRoot, out var reason))
+        {
+            try
+            {
+                var pane = new Web.WebCopilotPane(_backend, options, webRoot);
+                CopilotLog.Info($"Palette: web panel ({webRoot}).");
+                return pane;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                reason = ex.Message;
+                CopilotLog.Warn("Palette: the web panel could not be created; using the WPF panel", ex);
+            }
+        }
+
+        CopilotLog.Info($"Palette: WPF panel ({reason}).");
+        return new CopilotPane(_backend, options);
     }
 
     // "Click to point" and "select and ask" (Interaction/AcadDrawingInteraction): the composer's Point button and selection
@@ -285,6 +308,7 @@ public sealed class PaletteHost : IDisposable
 
         _pane?.Shell.Dispose();
         _pane?.Layout.Dispose();
+        (_pane as IDisposable)?.Dispose();
         _focus?.Dispose();
         _focus = null;
     }

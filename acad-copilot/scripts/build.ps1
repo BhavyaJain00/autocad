@@ -44,6 +44,9 @@
 .PARAMETER InPlace
     Build into the projects' own bin\ and obj\ folders instead of artifacts\build\.
 
+.PARAMETER SkipWeb
+    Do not build the web panel (web-panel, Next.js). Without web-panel\out the plug-in uses the WPF panel.
+
 .PARAMETER NoLock
     Do not use the build lock (only when nothing else builds on this PC).
 
@@ -61,6 +64,7 @@ param(
     [switch] $Test,
     [switch] $Zip,
     [switch] $InPlace,
+    [switch] $SkipWeb,
     [switch] $NoLock,
     [ValidateRange(1, 600)]
     [int] $LockTimeoutMinutes = 60
@@ -206,6 +210,32 @@ foreach ($reference in @('acmgd.dll', 'acdbmgd.dll', 'accoremgd.dll', 'AdWindows
 # (the MCP end-to-end test starts src\AcadCopilot.McpBridge\bin\<Config>\net10.0\AcadCopilotMcp.exe).
 $buildArgs = if ($InPlace) { $commonArgs } else { $commonArgs + @('--artifacts-path', $artifacts) }
 
+# The web panel (web-panel, Next.js static export to web-panel\out): the plug-in build copies it to web\.
+$webPanel = Join-Path $repo 'web-panel'
+if (-not $SkipWeb -and (Test-Path -LiteralPath (Join-Path $webPanel 'package.json'))) {
+    $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
+    if (-not $npm) {
+        Write-Warning 'npm was not found: the web panel is not rebuilt (install Node.js 22+, or pass -SkipWeb).'
+    }
+    else {
+        Write-Step 'Building the web panel (npm run build)'
+        Push-Location $webPanel
+        try {
+            if (-not (Test-Path -LiteralPath (Join-Path $webPanel 'node_modules'))) {
+                & $npm.Source ci --no-audit --no-fund | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw "npm ci failed (exit $LASTEXITCODE)." }
+            }
+            $env:NEXT_TELEMETRY_DISABLED = '1'
+            & $npm.Source run build | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "The web panel build failed (exit $LASTEXITCODE)." }
+        }
+        finally {
+            Pop-Location
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $webPanel 'out\index.html'))) { throw 'The web panel build wrote no out\index.html.' }
+    }
+}
+
 try {
     Write-Step "Building the plug-in, Core and the MCP bridge ($Configuration)"
     $exit = Invoke-Dotnet (@('build', $pluginProject) + $buildArgs)
@@ -224,7 +254,11 @@ try {
         $failed = @()
         foreach ($testProject in $testProjects) {
             Write-Step "Testing $($testProject.BaseName)"
-            $exit = Invoke-Dotnet (@('test', $testProject.FullName) + $commonArgs)
+            # The WPF panel tests build in their own folder: an open IDE's background builds of the plug-in project
+            # delete WPF's generated obj\*.g.cs files mid-build. The others run in place (the MCP end-to-end test
+            # starts the bridge from its bin\ folder).
+            $testArgs = if ($testProject.BaseName -like '*.Ui.Tests') { $commonArgs + @('--artifacts-path', (Join-Path (Join-Path $repo 'artifacts') 'testbuild')) } else { $commonArgs }
+            $exit = Invoke-Dotnet (@('test', $testProject.FullName) + $testArgs)
             if ($exit -ne 0) { $failed += $testProject.BaseName }
         }
         if ($failed.Count -gt 0) { throw "Tests failed: $($failed -join ', ')" }

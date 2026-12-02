@@ -31,6 +31,16 @@ End-user documentation: [docs/USER-GUIDE.md](docs/USER-GUIDE.md). Adding tools: 
 The same MCP server also works from the user's own Claude Desktop / Claude Code / Codex / Gemini sessions (see
 docs/USER-GUIDE.md section 9).
 
+### Panel UI: web (WebView2) or WPF
+
+The palette shows the **web panel** ([web-panel/](web-panel/), Next.js + TypeScript + Tailwind, static export) in
+**WebView2** when the plug-in folder has `web\index.html` and the WebView2 runtime is installed; otherwise the WPF
+panel (`Views/CopilotPane.xaml`). Both run the same view models: `Web/WebPanelBridge.cs` posts the state to the page as
+JSON snapshots and runs the page's commands (contract: `web-panel/src/lib/host/protocol.ts` and
+`Web/WebPanelProtocol.cs`). `scripts\build.ps1` builds the page first (`-SkipWeb` to skip). Set the environment variable
+`ACADCOPILOT_PANEL=wpf` before starting AutoCAD to force the WPF panel, `ACADCOPILOT_DEVTOOLS=1` for the page's developer
+tools (F12).
+
 ## Status (0.1.0, 2026-11-17)
 
 | What | State |

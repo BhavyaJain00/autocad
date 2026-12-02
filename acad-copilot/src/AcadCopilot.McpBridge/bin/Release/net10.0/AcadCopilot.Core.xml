@@ -17,12 +17,6 @@
         <member name="F:AcadCopilot.Core.AcadProduct.Architecture">
             <summary>AutoCAD Architecture's name without the year.</summary>
         </member>
-        <member name="F:AcadCopilot.Core.AcadProduct.Blender">
-            <summary>Blender desktop host name prefix.</summary>
-        </member>
-        <member name="M:AcadCopilot.Core.AcadProduct.IsBlender(System.String)">
-            <summary>True when the host product is Blender desktop (e.g. "Blender 5.3").</summary>
-        </member>
         <member name="M:AcadCopilot.Core.AcadProduct.Describe(System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Boolean,System.String)">
             <summary>
             Names the product: "AutoCAD 2027" for plain AutoCAD, "AutoCAD Architecture 2027" when acad.exe was started with
@@ -2911,12 +2905,6 @@
             System instructions of the second-opinion reviewer: a separate CLI call that may only read the drawing (its bridge
             runs with --readonly) and answers with findings in a fixed format (<see cref="M:AcadCopilot.Core.Agents.ReviewReport.Parse(AcadCopilot.Core.Agents.ProviderId,System.String,System.String)"/>).
             </summary>
-        </member>
-        <member name="F:AcadCopilot.Core.Agents.CopilotInstructions.BlenderDefault">
-            <summary>Default instructions of the 3D &amp; architectural copilot for Blender 5.3 Desktop.</summary>
-        </member>
-        <member name="F:AcadCopilot.Core.Agents.CopilotInstructions.BlenderReviewer">
-            <summary>Second-opinion reviewer instructions for Blender 5.3.</summary>
         </member>
         <member name="T:AcadCopilot.Core.Agents.DraftingGuide">
             <summary>A built-in drafting guide: rarely needed know-how kept out of the per-turn instructions.</summary>

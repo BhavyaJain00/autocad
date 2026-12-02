@@ -13,12 +13,11 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AcadCopilot")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+14a83974e6a121c9acbb35c88ab97ff09f44286b")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+0b6591fac689924befc726ca146fe5b46f4e0df5")]
 [assembly: System.Reflection.AssemblyProductAttribute("AI Copilot for AutoCAD 2027")]
 [assembly: System.Reflection.AssemblyTitleAttribute("AcadCopilot.Plugin")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AcadCopilot.Plugin.Ui.Tests")]
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("BlenderCopilot.Host")]
 [assembly: System.Runtime.Versioning.TargetPlatformAttribute("Windows10.0.19041.0")]
 [assembly: System.Runtime.Versioning.SupportedOSPlatformAttribute("Windows10.0.19041.0")]
 

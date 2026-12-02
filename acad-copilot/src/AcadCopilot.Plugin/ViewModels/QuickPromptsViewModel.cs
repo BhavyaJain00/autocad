@@ -94,53 +94,30 @@ public sealed class QuickPromptsViewModel : ObservableObject
     }
 
     /// <summary>The prompts that ship with the panel.</summary>
-    public IReadOnlyList<QuickPromptItem> BuiltIns { get; } = AcadCopilot.Core.AppPaths.Root.Contains("BlenderCopilot", StringComparison.OrdinalIgnoreCase)
-        ?
-        [
-            new("builtin-3d-robot", "3D Sci-Fi Robot Character",
-                "Model a 3D sci-fi robot character in Blender 5.3 using BPY, Bevel and Subdivision Surface modifiers, metallic and glowing emission Principled BSDF materials, and studio lighting.",
-                isBuiltIn: true),
-            new("builtin-3d-island", "3D Low-Poly Island Scene",
-                "Create a 3D low-poly floating island environment in Blender 5.3 with terrain, pine trees, rocks, water plane, sun light, and camera, then capture the 3D viewport.",
-                isBuiltIn: true),
-            new("builtin-3d-studio", "3D Product Studio & Lighting",
-                "Set up a 3D product render studio in Blender 5.3: curved studio backdrop, 3-point area lighting (Key, Fill, Rim), glass and brushed-metal Principled BSDF shaders, and depth-of-field camera.",
-                isBuiltIn: true),
-            new("builtin-3d-modifiers", "Bevel, Subdivide & Shade Smooth",
-                "Apply Bevel and Subdivision Surface modifiers with smooth shading and a clean Principled BSDF material to the selected 3D mesh in Blender 5.3.",
-                isBuiltIn: true),
-            new("builtin-3d-turntable", "360° Turntable Camera Animation",
-                "Create a 360-degree turntable camera animation (frames 1 to 120) orbiting the scene center in Blender 5.3.",
-                isBuiltIn: true),
-            new("builtin-review", "Review this 3D Blender scene", ChatViewModel.ReviewPrompt, isBuiltIn: true),
-            new("builtin-export-png", "Render & Export 3D Viewport PNG",
-                "Frame the 3D scene nicely and export a high-resolution PNG render to my exports folder with export_view_png.",
-                isBuiltIn: true),
-        ]
-        :
-        [
-            new("builtin-plan-30x40", "30x40 G+1 standard plan",
-                "Draw a standard G+1 house for a 30' x 40' east-facing plot. Ground floor: car parking, living, kitchen, 1 bedroom, 1 toilet and the staircase. First floor: 2 bedrooms with attached toilets, a family lounge and a balcony. Show me the room schedule first and wait for \"Draw it\".",
-                isBuiltIn: true),
-            new("builtin-dimensions", "Add dimensions",
-                "Add dimensions to this plan: overall sizes, every room and the wall openings, on layer A-ANNO-DIMS with the ARCH-48 style.",
-                isBuiltIn: true),
-            // Exactly this short text: the session recognises it and runs a second-opinion review by another AI.
-            new("builtin-review", "Review this plan", ChatViewModel.ReviewPrompt, isBuiltIn: true),
-            new("builtin-learn-style", "Learn my style from this drawing", ChatViewModel.LearnStylePrompt, isBuiltIn: true),
-            new("builtin-plot-pdf", "Plot to PDF",
-                "Plot the sheets to one PDF with plot_to_pdf (create the sheets with create_sheets first if there are none).",
-                isBuiltIn: true),
-            new("builtin-electrical-draft", "Electrical layout (draft)",
-                "Draw a first-draft electrical layout of this floor plan for my electrician: switchboards, lights, fans, sockets, AC and geyser points, DB, with the legend and the draft note.",
-                isBuiltIn: true),
-            new("builtin-colour-elevation", "Colour elevation + PNG",
-                "Make a colour presentation version of this elevation (soft palette, sky, ground and shadows) and export it as a PNG I can share.",
-                isBuiltIn: true),
-            new("builtin-full-set", "Full drawing set from this plan",
-                "Make the full drawing set from this approved ground floor plan: plan it with plan_full_set, then draft the other floors, front, rear and side elevations, the section through the stair, the site plan, furniture layouts, the door/window schedule and the area statement stage by stage, then arrange_drawings and create_sheets (A3). Ask me before the PDF.",
-                isBuiltIn: true),
-        ];
+    public IReadOnlyList<QuickPromptItem> BuiltIns { get; } =
+    [
+        new("builtin-plan-30x40", "30x40 G+1 standard plan",
+            "Draw a standard G+1 house for a 30' x 40' east-facing plot. Ground floor: car parking, living, kitchen, 1 bedroom, 1 toilet and the staircase. First floor: 2 bedrooms with attached toilets, a family lounge and a balcony. Show me the room schedule first and wait for \"Draw it\".",
+            isBuiltIn: true),
+        new("builtin-dimensions", "Add dimensions",
+            "Add dimensions to this plan: overall sizes, every room and the wall openings, on layer A-ANNO-DIMS with the ARCH-48 style.",
+            isBuiltIn: true),
+        // Exactly this short text: the session recognises it and runs a second-opinion review by another AI.
+        new("builtin-review", "Review this plan", ChatViewModel.ReviewPrompt, isBuiltIn: true),
+        new("builtin-learn-style", "Learn my style from this drawing", ChatViewModel.LearnStylePrompt, isBuiltIn: true),
+        new("builtin-plot-pdf", "Plot to PDF",
+            "Plot the sheets to one PDF with plot_to_pdf (create the sheets with create_sheets first if there are none).",
+            isBuiltIn: true),
+        new("builtin-electrical-draft", "Electrical layout (draft)",
+            "Draw a first-draft electrical layout of this floor plan for my electrician: switchboards, lights, fans, sockets, AC and geyser points, DB, with the legend and the draft note.",
+            isBuiltIn: true),
+        new("builtin-colour-elevation", "Colour elevation + PNG",
+            "Make a colour presentation version of this elevation (soft palette, sky, ground and shadows) and export it as a PNG I can share.",
+            isBuiltIn: true),
+        new("builtin-full-set", "Full drawing set from this plan",
+            "Make the full drawing set from this approved ground floor plan: plan it with plan_full_set, then draft the other floors, front, rear and side elevations, the section through the stair, the site plan, furniture layouts, the door/window schedule and the area statement stage by stage, then arrange_drawings and create_sheets (A3). Ask me before the PDF.",
+            isBuiltIn: true),
+    ];
 
     /// <summary>The user's own prompts, in menu order.</summary>
     public ObservableCollection<QuickPromptItem> Saved { get; } = [];

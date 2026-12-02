@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AcadCopilot")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+1d1b02bf6b05151f84316ed502c2153172eeef1c")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+0b6591fac689924befc726ca146fe5b46f4e0df5")]
 [assembly: System.Reflection.AssemblyProductAttribute("AI Copilot for AutoCAD 2027")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SymbolLibraryGen")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]
