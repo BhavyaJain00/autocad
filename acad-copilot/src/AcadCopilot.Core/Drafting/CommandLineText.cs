@@ -142,7 +142,9 @@ public static partial class CommandLineText
     /// True when AutoCAD has finished reacting to an input: it reacted at all (<paramref name="reacted"/>), the last poll
     /// brought no new events (<paramref name="quiet"/>), nothing typed is still queued, and it is either back at the
     /// Command prompt or showing a NEW prompt (a line ending in ':'). The echo of the input just typed
-    /// ("Specify included angle: -90") is not a prompt: AutoCAD is still working on that input.
+    /// ("Specify included angle: -90") is not a prompt. Note: in AutoCAD 2027 LASTPROMPT is the last HISTORY line, which
+    /// shows that echo for as long as the command waits for its next input; <see cref="InputSettle.Decide"/> combines
+    /// this rule with the prompt events and the command line's own prompt.
     /// </summary>
     public static bool IsSettled(bool reacted, bool quiet, bool? inputPending, bool commandActive, string? lastPrompt) =>
         reacted && quiet && inputPending != true && (!commandActive || IsPrompt(lastPrompt));
@@ -152,6 +154,25 @@ public static partial class CommandLineText
     /// command whose current line still shows the echo of the last input is busy processing it, not waiting.
     /// </summary>
     public static bool IsWaitingForInput(bool commandActive, string? lastPrompt) => commandActive && IsPrompt(lastPrompt);
+
+    /// <summary>
+    /// The prompt AutoCAD is waiting at, from the best source available: the command line's own prompt
+    /// (<paramref name="commandLinePrompt"/>, Internal.Utils.GetCommandPromptString) when it is a prompt; else the
+    /// message of a prompt event that started after the last typed input (<paramref name="eventPrompt"/>) when it is
+    /// a prompt; else <paramref name="lastPrompt"/> (LASTPROMPT). In AutoCAD 2027 LASTPROMPT is the last line of the
+    /// history, usually the echo of the previous answer ("Specify first point: 0,0"), so it is only the last resort.
+    /// </summary>
+    public static string CurrentPrompt(string? commandLinePrompt, string? eventPrompt, string? lastPrompt)
+    {
+        var line = Clean(commandLinePrompt);
+        if (IsPrompt(line))
+        {
+            return line;
+        }
+
+        var started = Clean(eventPrompt);
+        return IsPrompt(started) ? started : Clean(lastPrompt);
+    }
 
     /// <summary>Whitespace-normalised, trimmed text of a command-line line (null-safe).</summary>
     public static string Clean(string? line) =>

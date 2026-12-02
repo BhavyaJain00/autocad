@@ -89,7 +89,7 @@ public static partial class InputRepair
     /// is fine as it is. Never applied at text prompts or to Enter ("").
     /// </summary>
     /// <param name="input">The input as the LLM wrote it.</param>
-    /// <param name="prompt">The prompt it will be typed at (LASTPROMPT).</param>
+    /// <param name="prompt">The prompt it will be typed at (the current prompt, CommandLineText.CurrentPrompt).</param>
     public static InputFix? BeforeTyping(string input, string? prompt)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -186,7 +186,7 @@ public static partial class InputRepair
     /// True when pressing Enter at <paramref name="prompt"/> only finishes the command or the current selection, so a
     /// step left waiting there after its inputs may be finished with Enter instead of being cancelled with Esc.
     /// </summary>
-    /// <param name="prompt">The prompt the command waits at (LASTPROMPT).</param>
+    /// <param name="prompt">The prompt the command waits at (the current prompt, CommandLineText.CurrentPrompt).</param>
     /// <param name="canonicalCommand">The step's canonical command name ("LINE", "LAYER").</param>
     public static bool IsFinishPrompt(string? prompt, string? canonicalCommand)
     {

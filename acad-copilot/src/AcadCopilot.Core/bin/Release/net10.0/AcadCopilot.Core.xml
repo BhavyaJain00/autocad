@@ -3570,13 +3570,24 @@
             True when AutoCAD has finished reacting to an input: it reacted at all (<paramref name="reacted"/>), the last poll
             brought no new events (<paramref name="quiet"/>), nothing typed is still queued, and it is either back at the
             Command prompt or showing a NEW prompt (a line ending in ':'). The echo of the input just typed
-            ("Specify included angle: -90") is not a prompt: AutoCAD is still working on that input.
+            ("Specify included angle: -90") is not a prompt. Note: in AutoCAD 2027 LASTPROMPT is the last HISTORY line, which
+            shows that echo for as long as the command waits for its next input; <see cref="M:AcadCopilot.Core.Drafting.InputSettle.Decide(AcadCopilot.Core.Drafting.WaitSignals)"/> combines
+            this rule with the prompt events and the command line's own prompt.
             </summary>
         </member>
         <member name="M:AcadCopilot.Core.Drafting.CommandLineText.IsWaitingForInput(System.Boolean,System.String)">
             <summary>
             True when a command is really waiting for more input: it is active and the current line is a prompt. An active
             command whose current line still shows the echo of the last input is busy processing it, not waiting.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.CommandLineText.CurrentPrompt(System.String,System.String,System.String)">
+            <summary>
+            The prompt AutoCAD is waiting at, from the best source available: the command line's own prompt
+            (<paramref name="commandLinePrompt"/>, Internal.Utils.GetCommandPromptString) when it is a prompt; else the
+            message of a prompt event that started after the last typed input (<paramref name="eventPrompt"/>) when it is
+            a prompt; else <paramref name="lastPrompt"/> (LASTPROMPT). In AutoCAD 2027 LASTPROMPT is the last line of the
+            history, usually the echo of the previous answer ("Specify first point: 0,0"), so it is only the last resort.
             </summary>
         </member>
         <member name="M:AcadCopilot.Core.Drafting.CommandLineText.Clean(System.String)">
@@ -4786,6 +4797,389 @@
         <member name="F:AcadCopilot.Core.Drafting.DraftingTools.RunCommandsDescription">
             <summary>The run_commands description (exposed for tests and docs).</summary>
         </member>
+        <member name="T:AcadCopilot.Core.Drafting.DrawKind">
+            <summary>What one draw_entities item creates.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Line">
+            <summary>LINE from - to.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Polyline">
+            <summary>LWPOLYLINE through the points.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Rectangle">
+            <summary>Closed 4-vertex LWPOLYLINE from two opposite corners.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Circle">
+            <summary>CIRCLE.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Arc">
+            <summary>ARC (always stored counter-clockwise: centre, radius, start and end angle).</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Text">
+            <summary>Single-line TEXT.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.MText">
+            <summary>MTEXT.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Dimension">
+            <summary>Linear (rotated) DIMENSION.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.AlignedDimension">
+            <summary>Aligned DIMENSION.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Hatch">
+            <summary>HATCH inside a closed boundary.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawKind.Insert">
+            <summary>Block INSERT.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.DrawPoint">
+            <summary>A 2D point in drawing units (World coordinates).</summary>
+            <param name="X">X.</param>
+            <param name="Y">Y.</param>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawPoint.#ctor(System.Double,System.Double)">
+            <summary>A 2D point in drawing units (World coordinates).</summary>
+            <param name="X">X.</param>
+            <param name="Y">Y.</param>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawPoint.X">
+            <summary>X.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawPoint.Y">
+            <summary>Y.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawPoint.Offset(System.Double,System.Double)">
+            <summary>This point moved by <paramref name="dx"/>, <paramref name="dy"/>.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawPoint.DistanceTo(AcadCopilot.Core.Drafting.DrawPoint)">
+            <summary>Distance to <paramref name="other"/>.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.DrawColorKind">
+            <summary>How a colour is given.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawColorKind.ByLayer">
+            <summary>ByLayer.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawColorKind.ByBlock">
+            <summary>ByBlock.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawColorKind.Index">
+            <summary>An AutoCAD Color Index 1-255.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawColorKind.TrueColor">
+            <summary>A true colour (R, G, B).</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.DrawColor">
+            <summary>An entity colour.</summary>
+            <param name="Kind">How it is given.</param>
+            <param name="Index">ACI 1-255 for <see cref="F:AcadCopilot.Core.Drafting.DrawColorKind.Index"/>.</param>
+            <param name="Rgb">The colour for <see cref="F:AcadCopilot.Core.Drafting.DrawColorKind.TrueColor"/>.</param>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawColor.#ctor(AcadCopilot.Core.Drafting.DrawColorKind,System.Int16,AcadCopilot.Core.Presentation.Rgb)">
+            <summary>An entity colour.</summary>
+            <param name="Kind">How it is given.</param>
+            <param name="Index">ACI 1-255 for <see cref="F:AcadCopilot.Core.Drafting.DrawColorKind.Index"/>.</param>
+            <param name="Rgb">The colour for <see cref="F:AcadCopilot.Core.Drafting.DrawColorKind.TrueColor"/>.</param>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawColor.Kind">
+            <summary>How it is given.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawColor.Index">
+            <summary>ACI 1-255 for <see cref="F:AcadCopilot.Core.Drafting.DrawColorKind.Index"/>.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawColor.Rgb">
+            <summary>The colour for <see cref="F:AcadCopilot.Core.Drafting.DrawColorKind.TrueColor"/>.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawColor.ToString">
+            <summary>Text for results ("bylayer", "1", "255,0,0").</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.DrawAttribute">
+            <summary>An attribute value of an insert.</summary>
+            <param name="Tag">Tag (upper case).</param>
+            <param name="Value">Value.</param>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawAttribute.#ctor(System.String,System.String)">
+            <summary>An attribute value of an insert.</summary>
+            <param name="Tag">Tag (upper case).</param>
+            <param name="Value">Value.</param>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawAttribute.Tag">
+            <summary>Tag (upper case).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawAttribute.Value">
+            <summary>Value.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.StandardLayer">
+            <summary>Properties of a standard layer the copilot knows (drawing template A-* layers and the services layers).</summary>
+            <param name="Name">Layer name.</param>
+            <param name="Color">ACI colour.</param>
+            <param name="Linetype">Linetype name.</param>
+            <param name="Lineweight">Lineweight in 1/100 mm.</param>
+            <param name="Description">What goes on it.</param>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.StandardLayer.#ctor(System.String,System.Int16,System.String,System.Int32,System.String)">
+            <summary>Properties of a standard layer the copilot knows (drawing template A-* layers and the services layers).</summary>
+            <param name="Name">Layer name.</param>
+            <param name="Color">ACI colour.</param>
+            <param name="Linetype">Linetype name.</param>
+            <param name="Lineweight">Lineweight in 1/100 mm.</param>
+            <param name="Description">What goes on it.</param>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.StandardLayer.Name">
+            <summary>Layer name.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.StandardLayer.Color">
+            <summary>ACI colour.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.StandardLayer.Linetype">
+            <summary>Linetype name.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.StandardLayer.Lineweight">
+            <summary>Lineweight in 1/100 mm.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.StandardLayer.Description">
+            <summary>What goes on it.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.StandardLayer.Find(System.String)">
+            <summary>The standard layer named <paramref name="name"/> (any case), or null.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.DrawItem">
+            <summary>
+            One checked draw_entities item, in World drawing units. Which members are used depends on <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Kind"/>:
+            <list type="bullet">
+            <item>Line, Dimension, AlignedDimension: <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Points"/> = [from, to]; dimensions also <see cref="P:AcadCopilot.Core.Drafting.DrawItem.DimLine"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Rotation"/> (linear) and <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Text"/> (override).</item>
+            <item>Polyline: <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Points"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Closed"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Width"/>. Rectangle: the four corners, closed, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Width"/>. Hatch: the boundary <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Points"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Pattern"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Scale"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Angle"/>.</item>
+            <item>Circle: <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Center"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Radius"/>. Arc: also <see cref="P:AcadCopilot.Core.Drafting.DrawItem.StartAngle"/> and <see cref="P:AcadCopilot.Core.Drafting.DrawItem.EndAngle"/> (counter-clockwise).</item>
+            <item>Text: <see cref="P:AcadCopilot.Core.Drafting.DrawItem.At"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Text"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Height"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Rotation"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.HorizontalMode"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.VerticalMode"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Style"/>. MText: <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Attachment"/> and <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Width"/> instead of the modes.</item>
+            <item>Insert: <see cref="P:AcadCopilot.Core.Drafting.DrawItem.BlockName"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.At"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Scale"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Rotation"/>, <see cref="P:AcadCopilot.Core.Drafting.DrawItem.Attributes"/>.</item>
+            </list>
+            Angles are degrees, counter-clockwise from +X.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Index">
+            <summary>Index of the item in the call (0-based).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Kind">
+            <summary>What it creates.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.TypeName">
+            <summary>The "type" text ("line", "aligned_dimension").</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Points">
+            <summary>Points (see the class remarks).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Closed">
+            <summary>Polyline closed.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Width">
+            <summary>Polyline / rectangle constant width, or MText wrapping width (0 = none).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Center">
+            <summary>Circle / arc centre.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Radius">
+            <summary>Circle / arc radius.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.StartAngle">
+            <summary>Arc start angle (degrees).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.EndAngle">
+            <summary>Arc end angle (degrees).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.At">
+            <summary>Text / mtext insertion point, insert base point.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Text">
+            <summary>Text contents (MText with \P paragraph breaks), or the dimension text override (null = measured).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Height">
+            <summary>Text height, or null for the style's fixed height / TEXTSIZE.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Rotation">
+            <summary>Rotation (degrees): text, mtext, insert, linear dimension.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.HorizontalMode">
+            <summary>Single-line text horizontal mode (AutoCAD TextHorizontalMode: 0 left, 1 center, 2 right, 4 middle).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.VerticalMode">
+            <summary>Single-line text vertical mode (AutoCAD TextVerticalMode: 0 baseline, 1 bottom, 2 middle, 3 top).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Attachment">
+            <summary>MText attachment (AutoCAD AttachmentPoint 1 top left ... 9 bottom right).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Style">
+            <summary>Text style name, or null for the current style.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.DimLine">
+            <summary>A point on the dimension line.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Pattern">
+            <summary>Hatch pattern name (upper case).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Scale">
+            <summary>Hatch pattern scale or insert scale.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Angle">
+            <summary>Hatch pattern angle (degrees).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.BlockName">
+            <summary>Insert: block name.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Attributes">
+            <summary>Insert: attribute values.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Layer">
+            <summary>Layer (the item's, else the call's), or null for the current layer.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Color">
+            <summary>Colour, or null for the drawing's current colour (normally ByLayer).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Linetype">
+            <summary>Linetype name ("ByLayer", "ByBlock" or a loaded linetype), or null for the current linetype.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawItem.Label">
+            <summary>"items[3] (line)" for messages.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.DrawEntitiesRequest">
+            <summary>
+            Arguments of draw_entities, read and checked without AutoCAD: every item is parsed (feet-inch lengths and points,
+            relative points, the origin offset, justification, colours, names) and every problem is collected with its item
+            index and a fix, so a call with any error draws nothing. What only the drawing can tell (layers, linetypes, styles and
+            blocks that exist) is checked by the plug-in before it creates anything.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.Title">
+            <summary>Short title ("Outer walls").</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.Items">
+            <summary>The items, in order.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.Origin">
+            <summary>The origin added to absolute points (already applied to <see cref="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.Items"/>).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.Layer">
+            <summary>The call's default layer, or null.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.AutoCheckpoint">
+            <summary>Checkpoint before drawing: as asked, or null = automatic (see <see cref="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.WantsCheckpoint"/>).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.WantsCheckpoint">
+            <summary>True when a checkpoint should be created first.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.Warnings">
+            <summary>Notes about the arguments that did not stop the call (ignored fields, ...).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesRequest.Layers">
+            <summary>The layers the items use (distinct, in first-use order).</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.TryParse(System.Text.Json.Nodes.JsonObject,AcadCopilot.Core.Drafting.DrawingUnits,AcadCopilot.Core.Drafting.DrawEntitiesRequest@,System.Collections.Generic.IReadOnlyList{System.String}@)">
+            <summary>
+            Reads and checks the arguments. Lengths and coordinates in feet-inches are converted with <paramref name="units"/>
+            (plain numbers are drawing units). On success <paramref name="request"/> is set and <paramref name="errors"/> is
+            empty; otherwise <paramref name="errors"/> lists every problem as "$.items[3].to (line): what is wrong; the fix".
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.ParseLength(System.Text.Json.Nodes.JsonNode,AcadCopilot.Core.Drafting.DrawingUnits,System.String@)">
+            <summary>
+            Parses a length: a JSON number or numeric text in drawing units ("150", "4.5", "4-1/2"), or feet-inch text
+            ("12'6", "10'-6\"", "9\"", "12ft 6in") converted with <paramref name="units"/>. Returns null and sets
+            <paramref name="error"/> when it cannot be read.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.ParseLengthText(System.String,AcadCopilot.Core.Drafting.DrawingUnits,System.String@)">
+            <summary>Parses length text (see <see cref="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.ParseLength(System.Text.Json.Nodes.JsonNode,AcadCopilot.Core.Drafting.DrawingUnits,System.String@)"/>).</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.ParseAngle(System.Text.Json.Nodes.JsonNode,System.String@)">
+            <summary>
+            Parses an angle in degrees: a number or text like "90", "-45", "90d", "90°", "90deg". Null (with
+            <paramref name="error"/>) when it cannot be read.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.ParseTextJustify(System.String)">
+            <summary>
+            Single-line text justification: (horizontal mode, vertical mode) as AutoCAD's TextHorizontalMode /
+            TextVerticalMode values, or null when <paramref name="text"/> is not a justification. Accepts left, center, right,
+            middle, tl, tc, tr, ml, mc, mr, bl, bc, br and long forms ("middle center", "top-left"), any case.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.ParseMTextAttachment(System.String)">
+            <summary>
+            MText attachment (AutoCAD AttachmentPoint: 1 top left, 2 top center, 3 top right, 4-6 middle, 7-9 bottom), or
+            null. "left" / "center" / "right" mean the top row, "middle" the centre.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.ParseColor(System.Text.Json.Nodes.JsonNode,System.String@)">
+            <summary>
+            A colour: ACI 1-255 (number or text), 0 / "byblock", 256 / "bylayer", the names red, yellow, green, cyan, blue,
+            magenta, white, or a true colour "r,g,b" / "#RRGGBB". Null (with <paramref name="error"/>) otherwise.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.NameProblem(System.String)">
+            <summary>
+            Why <paramref name="name"/> cannot be an AutoCAD layer, style, linetype or block name (empty, too long, or one of
+            &lt; &gt; / \ " : ; ? * | , = `), or null when it can.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.ArcThrough(AcadCopilot.Core.Drafting.DrawPoint,AcadCopilot.Core.Drafting.DrawPoint,AcadCopilot.Core.Drafting.DrawPoint)">
+            <summary>
+            The arc through three points, counter-clockwise: (centre, radius, start angle, end angle in degrees), or null when
+            the points are (nearly) on one line or two of them coincide.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.DefaultDimensionRotation(AcadCopilot.Core.Drafting.DrawPoint,AcadCopilot.Core.Drafting.DrawPoint)">
+            <summary>The default linear-dimension rotation: 0 (horizontal) when from-to is at least as wide as tall, else 90.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.SignedArea(System.Collections.Generic.IReadOnlyList{AcadCopilot.Core.Drafting.DrawPoint})">
+            <summary>Signed area of a polygon (positive when counter-clockwise).</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.DrawEntitiesTool">
+            <summary>
+            Definition (name, strict schema, description written for the LLM) and limits of draw_entities: new lines,
+            polylines, rectangles, circles, arcs, text, mtext, dimensions, hatches and block inserts created directly through the
+            AutoCAD API in one transaction (one undo step), instead of typing commands with run_commands. The arguments are read
+            and checked by <see cref="M:AcadCopilot.Core.Drafting.DrawEntitiesRequest.TryParse(System.Text.Json.Nodes.JsonObject,AcadCopilot.Core.Drafting.DrawingUnits,AcadCopilot.Core.Drafting.DrawEntitiesRequest@,System.Collections.Generic.IReadOnlyList{System.String}@)"/>; the plug-in only creates what passed.
+            </summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.Name">
+            <summary>Tool name.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.MaxItems">
+            <summary>Most items in one call.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.MaxPoints">
+            <summary>Most points of one polyline or hatch boundary.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.MaxTotalPoints">
+            <summary>Most vertices over all items of one call.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.MaxTextLength">
+            <summary>Longest single-line text.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.MaxMTextLength">
+            <summary>Longest multi-line text.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.MaxDimensionTextLength">
+            <summary>Longest dimension text override.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.MaxAttributes">
+            <summary>Most attribute values of one insert.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.AutoCheckpointMinItems">
+            <summary>Calls with at least this many items get an automatic checkpoint unless autoCheckpoint is false.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.DrawEntitiesTool.Types">
+            <summary>The item types, as written in the "type" field.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesTool.IsDrawingCall(System.String)">
+            <summary>True for the tools that draw in a call that is one undo step the undo tool can take back (run_commands, draw_entities).</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.DrawEntitiesTool.Definition">
+            <summary>The draw_entities definition (Risk Write: it only adds objects, no approval).</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.DrawEntitiesTool.Description">
+            <summary>The description the LLM reads (exposed for tests and docs).</summary>
+        </member>
         <member name="T:AcadCopilot.Core.Drafting.DrawingUnits">
             <summary>
             The unit settings of a drawing that decide how lengths are typed and reported:
@@ -4969,7 +5363,7 @@
             is fine as it is. Never applied at text prompts or to Enter ("").
             </summary>
             <param name="input">The input as the LLM wrote it.</param>
-            <param name="prompt">The prompt it will be typed at (LASTPROMPT).</param>
+            <param name="prompt">The prompt it will be typed at (the current prompt, CommandLineText.CurrentPrompt).</param>
         </member>
         <member name="M:AcadCopilot.Core.Drafting.InputRepair.AfterRejection(System.String,System.String,System.String,AcadCopilot.Core.Drafting.DrawingUnits,System.Nullable{System.Int32})">
             <summary>
@@ -4987,7 +5381,7 @@
             True when pressing Enter at <paramref name="prompt"/> only finishes the command or the current selection, so a
             step left waiting there after its inputs may be finished with Enter instead of being cancelled with Esc.
             </summary>
-            <param name="prompt">The prompt the command waits at (LASTPROMPT).</param>
+            <param name="prompt">The prompt the command waits at (the current prompt, CommandLineText.CurrentPrompt).</param>
             <param name="canonicalCommand">The step's canonical command name ("LINE", "LAYER").</param>
         </member>
         <member name="M:AcadCopilot.Core.Drafting.InputRepair.FinishEnter(System.String)">
@@ -5757,6 +6151,207 @@
             </code>
             </remarks>
         </member>
+        <member name="T:AcadCopilot.Core.Drafting.WaitExit">
+            <summary>
+            How one wait of the drafting engine ended: after an input was typed (<see cref="M:AcadCopilot.Core.Drafting.InputSettle.Decide(AcadCopilot.Core.Drafting.WaitSignals)"/>), or after a
+            step's last input while the command was still active (<see cref="M:AcadCopilot.Core.Drafting.InputSettle.DecideSettle(AcadCopilot.Core.Drafting.SettleSignals)"/>). Logged per step and
+            per run_commands call (<see cref="T:AcadCopilot.Core.Drafting.WaitStats"/>) so slow typing can be traced to the rule that ended each wait.
+            </summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.Ended">
+            <summary>The command ended: AutoCAD is back at the Command prompt.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.PromptEvent">
+            <summary>AutoCAD started a new prompt after the input (an Editor.PromptingForXxx event) and stayed quiet.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.NewPrompt">
+            <summary>The command line shows another prompt than before the input (Internal.Utils.GetCommandPromptString).</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.LastPrompt">
+            <summary>LASTPROMPT ends with ':' and is new (the echo of an Enter, "Select objects:").</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.Quiet">
+            <summary>No prompt evidence, but the input was taken (AutoCAD reacted, nothing queued) and nothing changed for a while.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.Fallback">
+            <summary>AutoCAD reacted but never looked settled: the input counted as taken after <see cref="F:AcadCopilot.Core.Drafting.InputSettle.FallbackMs"/>.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.NoEvidence">
+            <summary>No reaction at all, nothing queued for <see cref="F:AcadCopilot.Core.Drafting.InputSettle.NoEvidenceMs"/>.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.NoEvidenceBlind">
+            <summary>No reaction at all and the queue state unknown (IsInputPending unavailable): <see cref="F:AcadCopilot.Core.Drafting.InputSettle.BlindMs"/>.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.SettleWaiting">
+            <summary>After the last input: the command waits at a new prompt.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.SettleQuiet">
+            <summary>After the last input: no prompt evidence, nothing queued and nothing changed for a while.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.SettleTimeout">
+            <summary>After the last input: still undecided after <see cref="F:AcadCopilot.Core.Drafting.InputSettle.SettleTimeoutMs"/>.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.Timeout">
+            <summary>AutoCAD did not take the input within the input timeout.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.Dialog">
+            <summary>A dialog box opened.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.TextEditor">
+            <summary>The in-place text editor opened.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.Cancelled">
+            <summary>The call was stopped (Stop in the panel).</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.UserCancelled">
+            <summary>The user pressed Esc in AutoCAD.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.CancelledByAutoCad">
+            <summary>AutoCAD cancelled the command without an Esc.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.Vetoed">
+            <summary>The command guard vetoed a command.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.WaitExit.DrawingChanged">
+            <summary>Another drawing became active.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.WaitSignals">
+            <summary>What the drafting engine observed at one poll (every 30 ms) while waiting for AutoCAD to take an input.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.ElapsedMs">
+            <summary>Milliseconds since the input was typed.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.QuietMs">
+            <summary>Milliseconds since anything observed last changed (events, LASTPROMPT, command line, CMDACTIVE, history, queue).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.Reacted">
+            <summary>AutoCAD reacted to the input: an event, or LASTPROMPT, the command line, CMDACTIVE or the history changed.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.Quiet">
+            <summary>No new event since the previous poll (always false on the first poll after the reaction).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.InputPending">
+            <summary>Typed input still queued (Internal.Utils.IsInputPending); null when unknown.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.CommandActive">
+            <summary>An ordinary or transparent command (or a dialog) is active (CMDACTIVE &amp; 11).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.NewPromptEvent">
+            <summary>A prompt event (Editor.PromptingForXxx) started after the input was typed.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.CommandLinePrompt">
+            <summary>The prompt the command line shows now (Internal.Utils.GetCommandPromptString), null when unavailable.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.CommandLinePromptBefore">
+            <summary>The prompt the command line showed when the input was typed.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.LastPrompt">
+            <summary>LASTPROMPT now. In AutoCAD 2027 this is the last history line (usually the echo of an answer), not the active prompt.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.LastPromptFresh">
+            <summary>LASTPROMPT or the history changed since the input was typed, or a prompt event arrived.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitSignals.Heavy">
+            <summary>A heavy command (HATCH, ZOOM, COPY of many objects...): quiet periods must be longer.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.SettleSignals">
+            <summary>What the drafting engine observed at one poll after a step's last input, with the command still active.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.SettleSignals.ElapsedMs">
+            <summary>Milliseconds since the settle wait began.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.SettleSignals.QuietMs">
+            <summary>Milliseconds since anything observed last changed.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.SettleSignals.QuietPolls">
+            <summary>Consecutive polls without new events (the first poll counts as one when nothing happened).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.SettleSignals.InputPending">
+            <summary>Typed input still queued; null when unknown.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.SettleSignals.CommandActive">
+            <summary>An ordinary or transparent command (or a dialog) is active.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.SettleSignals.PromptSeen">
+            <summary>
+            The command reached a new prompt after the last typed input: a prompt event after it, or the command line shows
+            another prompt than when it was typed.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.SettleSignals.LastPromptIsPrompt">
+            <summary>LASTPROMPT ends with ':' (the older signal; in AutoCAD 2027 only after an Enter echo).</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.SettleSignals.Heavy">
+            <summary>A heavy command: quiet periods must be longer.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.InputSettle">
+            <summary>
+            The rules that decide when AutoCAD has taken a typed input (pure, unit-tested; the drafting engine polls every 30 ms
+            and feeds what it sees). Background, from the per-step reports of real runs in AutoCAD 2027: LASTPROMPT holds the
+            last line of the command-line HISTORY, i.e. the echo of the previous answer ("Command: SETVAR", "Specify first
+            point: 0,0", "1 found"), never the prompt AutoCAD is waiting at. The older rule "settled = LASTPROMPT ends with ':'"
+            therefore never held while a command waited for more input, and every such input waited for the 2 s fallback
+            (steps took 2000 ms per input plus ~120 ms). The rules now accept, in this order, with nothing queued and one poll
+            without new events:
+            <list type="number">
+            <item>the command ended (CMDACTIVE back to 0): <see cref="F:AcadCopilot.Core.Drafting.WaitExit.Ended"/>;</item>
+            <item>a new prompt event (Editor.PromptingForXxx) after the input: AutoCAD began a new getXxx and waits in it
+            (our polls run on AutoCAD's main thread, so they only run while AutoCAD pumps messages): <see cref="F:AcadCopilot.Core.Drafting.WaitExit.PromptEvent"/>;</item>
+            <item>the command line shows another prompt than when the input was typed (not "Command:", which CMDACTIVE must
+            confirm): <see cref="F:AcadCopilot.Core.Drafting.WaitExit.NewPrompt"/>;</item>
+            <item>LASTPROMPT ends with ':' and is new (kept from the older rule): <see cref="F:AcadCopilot.Core.Drafting.WaitExit.LastPrompt"/>;</item>
+            <item>without prompt evidence: AutoCAD reacted, the queue is known empty and nothing changed for
+            <see cref="F:AcadCopilot.Core.Drafting.InputSettle.QuietMs"/> (<see cref="F:AcadCopilot.Core.Drafting.InputSettle.HeavyQuietMs"/> for heavy commands): <see cref="F:AcadCopilot.Core.Drafting.WaitExit.Quiet"/>. The ARC race of
+            the first real runs (an ARC still drawing for a moment after its last value) ends far sooner than that.</item>
+            </list>
+            The 2 s fallback and the no-reaction rules stay as they were.
+            </summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.InputSettle.FallbackMs">
+            <summary>With a reaction but no settled state, the input counts as taken after this many ms.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.InputSettle.QuietMs">
+            <summary>Quiet period that counts as "taken" without prompt evidence.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.InputSettle.HeavyQuietMs">
+            <summary>Quiet period without prompt evidence for heavy commands (they may pump messages while regenerating).</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.InputSettle.NoEvidenceMs">
+            <summary>Without any reaction: taken once nothing is queued for this many ms.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.InputSettle.BlindMs">
+            <summary>Without any reaction and IsInputPending unavailable: taken after this many ms.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.InputSettle.SettleQuietMs">
+            <summary>After the last input: quiet period that counts as settled without prompt evidence.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.InputSettle.HeavySettleQuietMs">
+            <summary>After the last input of a heavy command: quiet period without prompt evidence.</summary>
+        </member>
+        <member name="F:AcadCopilot.Core.Drafting.InputSettle.SettleTimeoutMs">
+            <summary>After the last input: give up waiting after this many ms (the command is judged as it is).</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.InputSettle.Decide(AcadCopilot.Core.Drafting.WaitSignals)">
+            <summary>
+            How the wait after a typed input ends at this poll, or null to keep waiting. Only the "taken" exits are decided
+            here; dialogs, cancels and timeouts are the engine's.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.InputSettle.DecideSettle(AcadCopilot.Core.Drafting.SettleSignals)">
+            <summary>
+            How the wait after a step's last input (command still active) ends at this poll, or null to keep waiting. It
+            keeps the engine from judging "left waiting" (and pressing Enter or Esc) while AutoCAD still works on the last
+            value; every exit lets the engine go on.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.InputSettle.IsNewPrompt(System.String,System.String)">
+            <summary>
+            True when the command line shows a NEW prompt: <paramref name="now"/> is a prompt (ends with ':'), is not the
+            idle "Command:" prompt (a command that is ending; CMDACTIVE decides that), and differs from
+            <paramref name="before"/>, the prompt shown when the input was typed. The same prompt text again (LINE's
+            "Specify next point") is not proof: AutoCAD may still be working with the old prompt on screen.
+            </summary>
+        </member>
         <member name="T:AcadCopilot.Core.Drafting.DraftingLimits">
             <summary>Limits of one run_commands call.</summary>
         </member>
@@ -5834,6 +6429,57 @@
         </member>
         <member name="M:AcadCopilot.Core.Drafting.RunCommandsRequest.HasControlCharacters(System.String)">
             <summary>True when <paramref name="text"/> contains a control character (Enter, Tab, Esc...) or a line/paragraph separator.</summary>
+        </member>
+        <member name="T:AcadCopilot.Core.Drafting.WaitStats">
+            <summary>
+            Counts how the drafting engine's waits for AutoCAD ended (<see cref="T:AcadCopilot.Core.Drafting.WaitExit"/>) and how long they took, for the
+            per-step and per-call lines in addin.log (scripts\copilot-log.ps1 shows and totals them). Not thread-safe: used on
+            AutoCAD's main thread only.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitStats.Count">
+            <summary>Number of waits recorded.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitStats.TotalMs">
+            <summary>Milliseconds spent in all recorded waits.</summary>
+        </member>
+        <member name="P:AcadCopilot.Core.Drafting.WaitStats.FallbackMs">
+            <summary>Milliseconds spent in waits that ended on a fallback timer (<see cref="F:AcadCopilot.Core.Drafting.WaitExit.Fallback"/>, <see cref="F:AcadCopilot.Core.Drafting.WaitExit.SettleTimeout"/>).</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.Name(AcadCopilot.Core.Drafting.WaitExit)">
+            <summary>The short name used in the log ("prompt-event", "fallback-2s"...).</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.Add(AcadCopilot.Core.Drafting.WaitExit,System.Int64)">
+            <summary>Records one wait.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.Add(AcadCopilot.Core.Drafting.WaitStats)">
+            <summary>Adds every wait of <paramref name="other"/>.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.Clear">
+            <summary>Forgets every recorded wait.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.CountOf(AcadCopilot.Core.Drafting.WaitExit)">
+            <summary>Number of waits that ended with <paramref name="exit"/>.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.MillisecondsOf(AcadCopilot.Core.Drafting.WaitExit)">
+            <summary>Milliseconds spent in waits that ended with <paramref name="exit"/>.</summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.Describe">
+            <summary>
+            The exits, most frequent first (ties in <see cref="T:AcadCopilot.Core.Drafting.WaitExit"/> order): "prompt-event 2 avg 45 ms, ended 1 avg 80 ms";
+            empty when nothing was recorded.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.DescribeForStep">
+            <summary>
+            The wait part of a step line: "; waits 3 in 170 ms: prompt-event 2 avg 45 ms, ended 1 avg 80 ms" (empty when
+            nothing was recorded).
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Core.Drafting.WaitStats.DescribeForRun(System.String,System.Int64)">
+            <summary>
+            The per-call line: "run_commands 'Walls' waits: 12 in 900 ms of 2400 ms total; prompt-event 8 avg 60 ms, ended 4 avg 105 ms."
+            </summary>
         </member>
         <member name="T:AcadCopilot.Core.Interaction.BridgeTools">
             <summary>
@@ -7996,7 +8642,7 @@
             <summary>The tool calls of the current job (oldest first).</summary>
         </member>
         <member name="P:AcadCopilot.Core.Panel.ConversationJournal.DrawingStages">
-            <summary>Successful run_commands calls of the current job.</summary>
+            <summary>Successful drawing calls (run_commands, draw_entities) of the current job.</summary>
         </member>
         <member name="P:AcadCopilot.Core.Panel.ConversationJournal.FinishedDrawing">
             <summary>

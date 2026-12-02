@@ -362,7 +362,7 @@ public sealed class BridgeToolServiceTests
     [Fact]
     public void Instructions_describe_the_drafting_tool_set()
     {
-        foreach (var tool in new[] { "get_drawing_info", "run_commands", "capture_view", "list_entities", "get_entity", "list_layers", "get_sysvars", "undo", "cancel_command", "acad_status", "recall_knowledge", "remember_rule", "save_recipe", "save_lesson", "learn_style_from_drawing" })
+        foreach (var tool in new[] { "get_drawing_info", "run_commands", "draw_entities", "capture_view", "list_entities", "get_entity", "list_layers", "get_sysvars", "undo", "cancel_command", "acad_status", "recall_knowledge", "remember_rule", "save_recipe", "save_lesson", "learn_style_from_drawing" })
         {
             Assert.Contains(tool, BridgeServer.Instructions, StringComparison.Ordinal);
         }

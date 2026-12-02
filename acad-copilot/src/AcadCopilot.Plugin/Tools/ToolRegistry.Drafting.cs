@@ -8,13 +8,17 @@ using AcadCopilot.Plugin.Recovery;
 
 namespace AcadCopilot.Plugin.Tools;
 
-/// <summary>Drafting tools (run_commands, cancel_command, undo), followed by the recovery tools (ToolRegistry.Recovery.cs).</summary>
+/// <summary>
+/// Drafting tools (run_commands, draw_entities (ToolRegistry.Draw.cs), cancel_command, undo), followed by the recovery
+/// tools (ToolRegistry.Recovery.cs).
+/// </summary>
 public sealed partial class ToolRegistry
 {
     static partial void AddDraftingTools(List<ToolSpec> tools)
     {
         ArgumentNullException.ThrowIfNull(tools);
         tools.Add(new ToolSpec(DraftingTools.RunCommandsDefinition(), RunCommandsToolAsync));
+        tools.Add(new ToolSpec(DrawEntitiesTool.Definition(), DrawEntitiesToolAsync));
         tools.Add(new ToolSpec(DraftingTools.CancelCommandDefinition(), CancelCommandToolAsync));
         tools.Add(new ToolSpec(DraftingTools.UndoDefinition(), UndoToolAsync));
         AddRecoveryTools(tools);

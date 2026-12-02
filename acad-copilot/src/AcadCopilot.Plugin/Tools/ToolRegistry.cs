@@ -20,7 +20,7 @@ public sealed record ToolSpec(
 /// All AutoCAD tools of the plug-in, exposed over the pipe (tools.list / tools.call) and through the MCP bridge.
 /// The tools are contributed by partial methods in the other ToolRegistry.*.cs files:
 /// <list type="bullet">
-/// <item>ToolRegistry.Drafting.cs (drafting agent): run_commands, cancel_command, undo.</item>
+/// <item>ToolRegistry.Drafting.cs (drafting agent): run_commands, draw_entities (ToolRegistry.Draw.cs), cancel_command, undo.</item>
 /// <item>ToolRegistry.Inspect.cs (vision agent): get_drawing_info, capture_view, list_layers, list_entities, get_entity, get_sysvars.</item>
 /// <item>ToolRegistry.Learning.cs: learn_style_from_drawing (the other learning tools are answered by the MCP bridge).</item>
 /// </list>

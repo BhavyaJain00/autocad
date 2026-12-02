@@ -10,7 +10,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 namespace AcadCopilot.Plugin.Drafting;
 
 /// <summary>
-/// The bodies of cancel_command (Esc Esc) and undo (take back the copilot's last run_commands calls). Both run on
+/// The bodies of cancel_command (Esc Esc) and undo (take back the copilot's last run_commands / draw_entities calls). Both run on
 /// AutoCAD's main thread inside the dispatcher and type visibly, like the user would.
 /// </summary>
 internal static class DraftingCommands
@@ -24,7 +24,7 @@ internal static class DraftingCommands
     {
         var document = AcadDispatcher.RequireActiveDocument();
         var command = document.CommandInProgress;
-        var prompt = AcadInput.LastPrompt();
+        var prompt = AcadInput.CurrentPrompt();
         var editorOpen = AcadInput.IsTextEditorActive() == true;
         if (AcadInput.CommandActive() == 0 && string.IsNullOrEmpty(command) && !editorOpen)
         {
@@ -78,7 +78,7 @@ internal static class DraftingCommands
         if (runs.Count == 0)
         {
             return ToolResult.Fail(
-                "There is no copilot drawing to undo in this drawing (nothing was drawn by run_commands since AutoCAD started, or it was " +
+                "There is no copilot drawing to undo in this drawing (nothing was drawn by run_commands or draw_entities since AutoCAD started, or it was " +
                 "already undone). To undo the user's own work, ask them to press Ctrl+Z.");
         }
 

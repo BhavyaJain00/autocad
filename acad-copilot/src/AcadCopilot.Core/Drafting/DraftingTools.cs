@@ -74,12 +74,12 @@ public static class DraftingTools
         Title = "Undo copilot drawing",
         Risk = ToolRisk.Write,
         Description =
-            "Undo the copilot's own last run_commands calls in the active drawing: each call is one undo step, so count 1 takes back " +
+            "Undo the copilot's own last drawing calls (run_commands and draw_entities) in the active drawing: each call is one undo step, so count 1 takes back " +
             "the whole last batch (like pressing Ctrl+Z once). Use it to throw away a wrong batch before drawing it again. " +
             "It refuses when the drawing was changed after the copilot's last call (by the user, or another program), so the user's " +
             "own work is never undone; then ask the user to press Ctrl+Z themselves. Returns how many calls were undone and what was removed.",
         InputSchema = Schema.Object(
-            Schema.Opt("count", Schema.Integer($"How many of the copilot's last run_commands calls to undo (1-{MaxUndoCount}, default 1).", minimum: 1, maximum: MaxUndoCount))),
+            Schema.Opt("count", Schema.Integer($"How many of the copilot's last drawing calls (run_commands, draw_entities) to undo (1-{MaxUndoCount}, default 1).", minimum: 1, maximum: MaxUndoCount))),
     };
 
     /// <summary>All drafting tool definitions.</summary>

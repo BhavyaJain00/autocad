@@ -424,9 +424,9 @@
             Public API: <see cref="M:Autodesk.AutoCAD.ApplicationServices.Document.SendStringToExecute(System.String,System.Boolean,System.Boolean,System.Boolean)"/> (typing), system variables (CMDACTIVE, LASTPROMPT...).
             Undocumented helpers of <c>Autodesk.AutoCAD.Internal.Utils</c> in acmgd.dll (present in AutoCAD 2027 26.0, verified
             by reflection; not supported by Autodesk): GetLastCommandLines (command-line history), IsInputPending, IsTextEditorActive,
-            SetFocusToDwgView and IsCommandNameInUse. Each is called through its own non-inlined method so a missing member
-            cannot break the caller, and is switched off for the session after its first failure (the engine then falls back to
-            public signals only).
+            SetFocusToDwgView, IsCommandNameInUse and GetCommandPromptString (the last one by reflection). Each is called through
+            its own non-inlined method so a missing member cannot break the caller, and is switched off for the session after
+            its first failure (the engine then falls back to public signals only).
             </para>
             </summary>
         </member>
@@ -449,7 +449,25 @@
             <summary>True when an ordinary or transparent command (or a dialog) is active.</summary>
         </member>
         <member name="M:AcadCopilot.Plugin.Drafting.AcadInput.LastPrompt">
-            <summary>LASTPROMPT, the last line shown in the command line, cleaned ("Specify next point or [Undo]:").</summary>
+            <summary>
+            LASTPROMPT, cleaned. In AutoCAD 2027 this is the last line of the command-line HISTORY: while a command waits
+            for input it shows the echo of the previous answer ("Command: LINE", "Specify first point: 0,0", "1 found"), not
+            the prompt being asked (seen in the transcripts of real runs). Use <see cref="M:AcadCopilot.Plugin.Drafting.AcadInput.CurrentPrompt"/> for the prompt.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Drafting.AcadInput.CommandLinePrompt">
+            <summary>
+            The prompt the command line shows now ("Specify next point or [Undo]:"), cleaned, or null when unknown. Reads
+            the undocumented Internal.Utils.GetCommandPromptString (present in AutoCAD 2027's acmgd.dll), looked up by
+            reflection so a missing member cannot break the build or the caller; switched off for the session after its
+            first failure.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Drafting.AcadInput.CurrentPrompt">
+            <summary>
+            The prompt AutoCAD waits at, as well as it can be known without the drafting engine's prompt events: the command
+            line's own prompt when available, else LASTPROMPT (<see cref="M:AcadCopilot.Core.Drafting.CommandLineText.CurrentPrompt(System.String,System.String,System.String)"/>).
+            </summary>
         </member>
         <member name="M:AcadCopilot.Plugin.Drafting.AcadInput.Get(System.String)">
             <summary>A system variable, or null when it cannot be read.</summary>
@@ -531,7 +549,7 @@
         </member>
         <member name="T:AcadCopilot.Plugin.Drafting.DraftingCommands">
             <summary>
-            The bodies of cancel_command (Esc Esc) and undo (take back the copilot's last run_commands calls). Both run on
+            The bodies of cancel_command (Esc Esc) and undo (take back the copilot's last run_commands / draw_entities calls). Both run on
             AutoCAD's main thread inside the dispatcher and type visibly, like the user would.
             </summary>
         </member>
@@ -601,7 +619,8 @@
             typed input, and draws the result before the next input is sent. After each input the engine yields to AutoCAD's
             message loop and polls (30 ms) until AutoCAD has taken the input: a new prompt started (Editor.PromptingForXxx),
             the command ended/cancelled/failed, AutoCAD became quiescent, or the queued input is gone
-            (Internal.Utils.IsInputPending) and the state changed. Only then, after the watch-mode pause
+            (Internal.Utils.IsInputPending) and the state changed (rules in <see cref="T:AcadCopilot.Core.Drafting.InputSettle"/>; how each wait ended is
+            logged per step and per call). Only then, after the watch-mode pause
             (<see cref="T:AcadCopilot.Core.Drafting.DraftingPace"/>), is the next input typed. This keeps every input visible and gives the engine a clean
             point to check the prompt, the command-line messages and the command state between inputs.</para>
             <para><b>Why not Editor.CommandAsync inside DocumentCollection.ExecuteInCommandContextAsync.</b> It passes all
@@ -711,6 +730,82 @@
             Forgets the calls on <paramref name="database"/> that ended after <paramref name="utc"/> (a checkpoint restore took
             them back); returns how many.
             </summary>
+        </member>
+        <member name="T:AcadCopilot.Plugin.Drafting.DrawnEntities">
+            <summary>What a draw_entities call created.</summary>
+            <param name="ItemIds">The entity of each item, in item order.</param>
+            <param name="LayersCreated">Names of the layers that were created.</param>
+            <param name="LayersUsed">Names of the layers the new objects are on.</param>
+            <param name="CountsByType">Number of objects per DXF type (LINE, LWPOLYLINE, TEXT, DIMENSION ...).</param>
+            <param name="Extents">World XY extents of the new objects, or null when none could be measured.</param>
+            <param name="OneUndoStep">True when the call is one undo step the undo tool can take back.</param>
+            <param name="Warnings">Notes for the AI (paper space, UCS, hidden layers, undo).</param>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Drafting.DrawnEntities.#ctor(System.Collections.Generic.IReadOnlyList{Autodesk.AutoCAD.DatabaseServices.ObjectId},System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyDictionary{System.String,System.Int32},System.Nullable{AcadCopilot.Plugin.Inspect.PlanBox},System.Boolean,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>What a draw_entities call created.</summary>
+            <param name="ItemIds">The entity of each item, in item order.</param>
+            <param name="LayersCreated">Names of the layers that were created.</param>
+            <param name="LayersUsed">Names of the layers the new objects are on.</param>
+            <param name="CountsByType">Number of objects per DXF type (LINE, LWPOLYLINE, TEXT, DIMENSION ...).</param>
+            <param name="Extents">World XY extents of the new objects, or null when none could be measured.</param>
+            <param name="OneUndoStep">True when the call is one undo step the undo tool can take back.</param>
+            <param name="Warnings">Notes for the AI (paper space, UCS, hidden layers, undo).</param>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Drafting.DrawnEntities.ItemIds">
+            <summary>The entity of each item, in item order.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Drafting.DrawnEntities.LayersCreated">
+            <summary>Names of the layers that were created.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Drafting.DrawnEntities.LayersUsed">
+            <summary>Names of the layers the new objects are on.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Drafting.DrawnEntities.CountsByType">
+            <summary>Number of objects per DXF type (LINE, LWPOLYLINE, TEXT, DIMENSION ...).</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Drafting.DrawnEntities.Extents">
+            <summary>World XY extents of the new objects, or null when none could be measured.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Drafting.DrawnEntities.OneUndoStep">
+            <summary>True when the call is one undo step the undo tool can take back.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Drafting.DrawnEntities.Warnings">
+            <summary>Notes for the AI (paper space, UCS, hidden layers, undo).</summary>
+        </member>
+        <member name="T:AcadCopilot.Plugin.Drafting.EntityWriter">
+            <summary>
+            The AutoCAD side of draw_entities: creates the checked items of a <see cref="T:AcadCopilot.Core.Drafting.DrawEntitiesRequest"/> directly in model
+            space through the database API, all or nothing. Main thread only (inside the dispatcher).
+            <para><b>One undo step.</b> Everything happens under ONE document lock taken with a command name
+            (<see cref="F:AcadCopilot.Plugin.Drafting.EntityWriter.UndoName"/>), in ONE transaction: AutoCAD records the lock as one command for undo, so AutoCAD's U (and
+            the undo tool, which types U and checks that it removed these objects) takes the whole call back. The call is
+            registered in <see cref="T:AcadCopilot.Plugin.Drafting.DraftingHistory"/> like a run_commands call; its own changes happen inside
+            <see cref="M:AcadCopilot.Plugin.Drafting.DraftingHistory.Suspend"/>, held across the commit and the release of the lock, so they never count as
+            foreign changes. (ToolContext.WriteAsync cannot be used for this: the suspension must cover the commit, which happens
+            after the write callback returns.)</para>
+            <para><b>All or nothing.</b> First everything the drawing must provide is resolved without changing anything (layers
+            to create, loaded linetypes, text styles, blocks and their attribute tags); any problem stops the call. Then the
+            layers and objects are created; if AutoCAD refuses any item, the transaction is aborted and nothing is left behind.</para>
+            </summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Drafting.EntityWriter.UndoName">
+            <summary>The command name of the document lock, shown by AutoCAD for this undo step.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Drafting.EntityWriter.Draw(Autodesk.AutoCAD.ApplicationServices.Document,AcadCopilot.Core.Drafting.DrawEntitiesRequest,AcadCopilot.Plugin.Acad.AcadDispatcher)">
+            <summary>
+            Creates <paramref name="request"/>'s items in <paramref name="document"/>'s model space as one undo step, shows them
+            when "Follow the AI's drawing" is on, and records the call for the undo tool. Main thread.
+            </summary>
+            <exception cref="T:AcadCopilot.Core.Tools.ToolException">Something the AI can fix (a missing block, style or linetype, an item AutoCAD
+            refused); nothing was drawn.</exception>
+            <exception cref="T:AcadCopilot.Plugin.Acad.AcadBusyException">The drawing could not be locked.</exception>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Drafting.EntityWriter.Check(Autodesk.AutoCAD.ApplicationServices.Document,AcadCopilot.Core.Drafting.DrawEntitiesRequest)">
+            <summary>
+            Checks, without changing anything, that the drawing has everything <paramref name="request"/> needs (loaded
+            linetypes, text styles, blocks and their attribute tags). Main thread.
+            </summary>
+            <exception cref="T:AcadCopilot.Core.Tools.ToolException">Every problem found; nothing should be drawn.</exception>
         </member>
         <member name="T:AcadCopilot.Plugin.Drafting.PgpAliases">
             <summary>
@@ -2821,7 +2916,7 @@
             <summary>True while a question or approval waits in the chat.</summary>
         </member>
         <member name="P:AcadCopilot.Plugin.QuickAsk.QuickAskStatusViewModel.UndoCalls">
-            <summary>The run_commands calls of the request (what Undo takes back).</summary>
+            <summary>The run_commands and draw_entities calls of the request (what Undo takes back).</summary>
         </member>
         <member name="P:AcadCopilot.Plugin.QuickAsk.QuickAskStatusViewModel.CanUndo">
             <summary>True when [Undo] is offered: done, and the request drew something.</summary>
@@ -3908,14 +4003,22 @@
             All AutoCAD tools of the plug-in, exposed over the pipe (tools.list / tools.call) and through the MCP bridge.
             The tools are contributed by partial methods in the other ToolRegistry.*.cs files:
             <list type="bullet">
-            <item>ToolRegistry.Drafting.cs (drafting agent): run_commands, cancel_command, undo.</item>
+            <item>ToolRegistry.Drafting.cs (drafting agent): run_commands, draw_entities (ToolRegistry.Draw.cs), cancel_command, undo.</item>
             <item>ToolRegistry.Inspect.cs (vision agent): get_drawing_info, capture_view, list_layers, list_entities, get_entity, get_sysvars.</item>
             <item>ToolRegistry.Learning.cs: learn_style_from_drawing (the other learning tools are answered by the MCP bridge).</item>
             </list>
             Names must be unique, valid (<see cref="M:AcadCopilot.Core.Tools.ToolDefinition.IsValidName(System.String)"/>) and must not use the bridge's reserved names
             (ask_user, update_plan, acad_status); definitions must pass <see cref="M:AcadCopilot.Core.Tools.ToolDefinition.Lint"/>.
             </summary>
-            <summary>Drafting tools (run_commands, cancel_command, undo), followed by the recovery tools (ToolRegistry.Recovery.cs).</summary>
+            <summary>
+            Drafting tools (run_commands, draw_entities (ToolRegistry.Draw.cs), cancel_command, undo), followed by the recovery
+            tools (ToolRegistry.Recovery.cs).
+            </summary>
+            <summary>
+            draw_entities: new objects created directly through the AutoCAD API (definition and every check in
+            AcadCopilot.Core: <see cref="T:AcadCopilot.Core.Drafting.DrawEntitiesTool"/>, <see cref="T:AcadCopilot.Core.Drafting.DrawEntitiesRequest"/>; the AutoCAD work in
+            <see cref="T:AcadCopilot.Plugin.Drafting.EntityWriter"/>). Registered right after run_commands in <c>AddDraftingTools</c>.
+            </summary>
             <summary>
             Inspection tools, all read-only (Risk Read, read transactions, no document lock): get_drawing_info, capture_view,
             list_layers, list_entities, get_entity and get_sysvars. The last five are defined in <see cref="T:AcadCopilot.Plugin.Inspect.InspectToolDefinitions"/>;
@@ -4237,12 +4340,18 @@
         </member>
         <member name="P:AcadCopilot.Plugin.ViewModels.ToolActivityItem.Title">
             <summary>
-            Row title: the call's own title for run_commands ("Outer walls"), "Looked at the drawing" for capture_view,
-            otherwise a readable tool name ("Listed layers").
+            Row title: the call's own title for run_commands and draw_entities ("Outer walls"), "Looked at the drawing" for
+            capture_view, otherwise a readable tool name ("Listed layers").
             </summary>
         </member>
         <member name="P:AcadCopilot.Plugin.ViewModels.ToolActivityItem.SubtitleText">
-            <summary>Muted text after the title: "3 commands" for run_commands, nothing for capture_view, else the argument summary.</summary>
+            <summary>
+            Muted text after the title: "3 commands" for run_commands, "42 objects" for draw_entities, nothing for
+            capture_view, else the argument summary.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.ToolActivityItem.IsDrawEntities">
+            <summary>True for a draw_entities row (new objects created directly, one undo step like a run_commands row).</summary>
         </member>
         <member name="P:AcadCopilot.Plugin.ViewModels.ToolActivityItem.StepCountText">
             <summary>"1 command" / "4 commands" for run_commands (null when the count is not known).</summary>

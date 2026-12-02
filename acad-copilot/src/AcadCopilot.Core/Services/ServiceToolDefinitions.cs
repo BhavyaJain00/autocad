@@ -24,9 +24,9 @@ public static class ServiceToolDefinitions
             "Import the standard electrical and plumbing symbol blocks into the active drawing (block definitions only; " +
             "nothing is placed) and create the services layers E-LITE, E-POWR, E-SWCH, E-ANNO, P-WATR, P-DRAN, P-FIXT, " +
             "P-ANNO. Call it once before drawing an electrical or plumbing layout (first draft for an engineer), then place " +
-            "each symbol with run_commands: -INSERT <block> <x,y> then Enter for the X scale, Enter for Y, the rotation, " +
-            "and answer the one attribute prompt (a label such as SB1, or \"\" to keep the default). Insert each symbol on " +
-            "its layer (set it with -LAYER S first). Blocks: E-SWITCHBOARD, E-SOCKET-5A, E-SOCKET-15A, E-LIGHT, E-FAN, " +
+            "the symbols with draw_entities insert items, each on its layer, e.g. {\"type\":\"insert\",\"name\":\"E-SWITCHBOARD\"," +
+            "\"at\":\"7'1.5,4'0\",\"rotation\":0,\"layer\":\"E-SWCH\",\"attributes\":[{\"tag\":\"ID\",\"value\":\"SB1\"}]} (the label " +
+            "tag is ID; SIZE on the pipe arrows; leave attributes out to keep the default). Blocks: E-SWITCHBOARD, E-SOCKET-5A, E-SOCKET-15A, E-LIGHT, E-FAN, " +
             "E-EXHAUST-FAN, E-AC-POINT, E-GEYSER, E-DB, E-EARTH, P-BASIN-TAP, P-WASH-BASIN, P-WC, P-FLOOR-TRAP, " +
             "P-NAHANI-TRAP, P-INLET-PIPE, P-OUTLET-PIPE, P-STACK, P-INSPECTION-CHAMBER, P-WATER-TANK. They are drawn in " +
             "inches (scale 1 in a 1 unit = 1 inch drawing; AutoCAD scales them in a millimetre drawing). Returns each block " +

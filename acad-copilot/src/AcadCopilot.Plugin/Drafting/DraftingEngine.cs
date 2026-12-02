@@ -68,7 +68,8 @@ internal sealed record DraftingOutcome(RunCommandsReport Report, IReadOnlyList<l
 /// typed input, and draws the result before the next input is sent. After each input the engine yields to AutoCAD's
 /// message loop and polls (30 ms) until AutoCAD has taken the input: a new prompt started (Editor.PromptingForXxx),
 /// the command ended/cancelled/failed, AutoCAD became quiescent, or the queued input is gone
-/// (Internal.Utils.IsInputPending) and the state changed. Only then, after the watch-mode pause
+/// (Internal.Utils.IsInputPending) and the state changed (rules in <see cref="InputSettle"/>; how each wait ended is
+/// logged per step and per call). Only then, after the watch-mode pause
 /// (<see cref="DraftingPace"/>), is the next input typed. This keeps every input visible and gives the engine a clean
 /// point to check the prompt, the command-line messages and the command state between inputs.</para>
 /// <para><b>Why not Editor.CommandAsync inside DocumentCollection.ExecuteInCommandContextAsync.</b> It passes all
@@ -120,8 +121,21 @@ internal sealed class DraftingEngine
     private readonly CancellationToken _cancellationToken;
     private readonly DraftingOptions _options;
     private readonly List<string> _warnings = [];
+    private readonly WaitStats _stepWaits = new();
+    private readonly WaitStats _runWaits = new();
     private bool _selectionWarningLogged;
     private int? _angleUnits;
+
+    // State of the last input typed (set by WaitAsync): RunWatch.Sequence and the command line's prompt at that moment,
+    // and how its wait ended. Prompt events after _typedSequence belong to the prompt AutoCAD asks now.
+    private int _typedSequence = int.MaxValue;
+    private string? _typedLinePrompt;
+    private bool _heavyStep;
+    private int _slowWaitsLogged;
+    private static int _waitSamplesLogged;
+
+    private const int MaxWaitSamplesPerSession = 6;
+    private const int MaxSlowWaitsLoggedPerRun = 3;
 
     private DraftingEngine(Document document, DraftingPlan plan, CommandAliases aliases, AcadDispatcher dispatcher, DraftingOptions options, CancellationToken cancellationToken)
     {
@@ -231,7 +245,7 @@ internal sealed class DraftingEngine
         }
 
         var name = string.IsNullOrEmpty(command) ? "a command" : "the command " + command;
-        var prompt = AcadInput.LastPrompt();
+        var prompt = AcadInput.CurrentPrompt();
         return $"{name} is running in AutoCAD{(prompt.Length > 0 ? $" (waiting at '{prompt}')" : string.Empty)}. The user may be in the middle of " +
                "something: ask them to finish it or press Esc, or call cancel_command if they agree; then try again.";
     }
@@ -314,7 +328,10 @@ internal sealed class DraftingEngine
 
                 watch.CurrentStep = index + 1;
                 stepsRun++;
+                _stepWaits.Clear();
+                var stepTime = Stopwatch.StartNew();
                 var stop = await RunStepAsync(recorders[index], watch, units).ConfigureAwait(true);
+                LogStep(recorders[index], index + 1, recorders.Count, stepTime.ElapsedMilliseconds);
                 if (recorders[index].Status is StepStatus.Finished or StepStatus.LeftWaiting)
                 {
                     ReportStepFinished(index + 1);
@@ -396,6 +413,12 @@ internal sealed class DraftingEngine
         CopilotLog.Info($"run_commands '{_plan.Title}': {outcome}, {stepsRun}/{_plan.Steps.Count} steps, {report.CreatedCount} created, " +
                         $"{report.ModifiedCount} modified, {report.ErasedCount} erased in {total.ElapsedMilliseconds} ms." +
                         (stoppedReason is null ? string.Empty : " " + stoppedReason));
+        if (_runWaits.Count > 0)
+        {
+            // How every wait for AutoCAD ended (scripts\copilot-log.ps1 totals these lines in its WAITS section).
+            CopilotLog.Info(_runWaits.DescribeForRun(_plan.Title, total.ElapsedMilliseconds));
+        }
+
         return new DraftingOutcome(
             report,
             Handles(collected.CreatedIds),
@@ -410,6 +433,7 @@ internal sealed class DraftingEngine
         var timeout = HeavyCommands.Contains(step.CanonicalName) || step.CanonicalName.StartsWith("AEC", StringComparison.OrdinalIgnoreCase) || step.CanonicalName.StartsWith("EXPORT", StringComparison.OrdinalIgnoreCase)
             ? HeavyInputTimeout
             : InputTimeout;
+        _heavyStep = timeout == HeavyInputTimeout;
         try
         {
             ClearSelection();
@@ -432,7 +456,7 @@ internal sealed class DraftingEngine
             AcadInput.Type(_document, step.Command + "\n", echo: true);
             recorder.CommandTyped(step.Command);
             recorder.Status = StepStatus.Finished;
-            var result = await WaitAsync(watch, timeout, historyBefore).ConfigureAwait(true);
+            var result = await WaitAsync(watch, timeout, historyBefore, step.Command).ConfigureAwait(true);
             if (result == WaitResult.Dialog && _options.AutoFix && DashRetry(step) is { } dash)
             {
                 // Self-healing: the command opened a dialog box although dialogs are off. Close it and type the
@@ -458,7 +482,7 @@ internal sealed class DraftingEngine
                 sequenceBeforeType = watch.Sequence;
                 AcadInput.Type(_document, dash + "\n", echo: true);
                 recorder.CommandTyped(dash);
-                result = await WaitAsync(watch, timeout, historyBefore).ConfigureAwait(true);
+                result = await WaitAsync(watch, timeout, historyBefore, dash).ConfigureAwait(true);
             }
 
             var commandLines = NewLines(historyBefore);
@@ -503,7 +527,7 @@ internal sealed class DraftingEngine
                     return Stop(recorder, WaitResult.DrawingChanged, null);
                 }
 
-                var prompt = AcadInput.LastPrompt();
+                var prompt = PromptNow(watch);
                 if (_options.AutoFix && !AcceptsSpaces(prompt, watch, sequenceBeforeType) && InputRepair.BeforeTyping(input, prompt) is { } syntax)
                 {
                     recorder.AutoFixed(syntax);
@@ -528,7 +552,7 @@ internal sealed class DraftingEngine
                 sequenceBeforeType = watch.Sequence;
                 AcadInput.Type(_document, input + "\n", echo: true);
                 recorder.Typed(prompt, input);
-                result = await WaitAsync(watch, timeout, before).ConfigureAwait(true);
+                result = await WaitAsync(watch, timeout, before, input).ConfigureAwait(true);
                 var lines = NewLines(before);
                 var rejection = lines.Count > 0 ? CommandLineText.FindRejection(lines) : null;
                 recorder.Messages(CommandLineText.Messages(lines, prompt).Where(l => !string.Equals(l, rejection, StringComparison.Ordinal)));
@@ -562,7 +586,7 @@ internal sealed class DraftingEngine
                     recorder.Status = StepStatus.Failed;
                     if (AcadInput.IsCommandActive())
                     {
-                        recorder.WaitingAt = AcadInput.LastPrompt();
+                        recorder.WaitingAt = PromptNow(watch);
                         await EscapeAsync(watch).ConfigureAwait(true);
                     }
 
@@ -585,7 +609,7 @@ internal sealed class DraftingEngine
             {
                 // Self-healing: the inputs ended without the finishing "" at a prompt where Enter only ends the command
                 // or the selection (LINE's "Specify next point", "Select objects:", TEXT's "Enter text:", -HATCH...).
-                var waitingAt = AcadInput.LastPrompt();
+                var waitingAt = PromptNow(watch);
                 if (!InputRepair.IsFinishPrompt(waitingAt, step.CanonicalName))
                 {
                     break;
@@ -594,7 +618,7 @@ internal sealed class DraftingEngine
                 var before = AcadInput.History();
                 AcadInput.Type(_document, "\n", echo: true);
                 recorder.Typed(waitingAt, string.Empty);
-                var entered = await WaitAsync(watch, timeout, before).ConfigureAwait(true);
+                var entered = await WaitAsync(watch, timeout, before, string.Empty).ConfigureAwait(true);
                 recorder.Messages(CommandLineText.Messages(NewLines(before), waitingAt));
                 if (entered != WaitResult.Taken)
                 {
@@ -614,12 +638,12 @@ internal sealed class DraftingEngine
 
             if (AcadInput.IsCommandActive())
             {
-                recorder.WaitingAt = AcadInput.LastPrompt();
+                recorder.WaitingAt = PromptNow(watch);
                 recorder.Status = StepStatus.LeftWaiting;
                 await EscapeAsync(watch).ConfigureAwait(true);
             }
 
-            recorder.FinalPrompt(AcadInput.IsCommandActive() ? AcadInput.LastPrompt() : "Command:");
+            recorder.FinalPrompt(AcadInput.IsCommandActive() ? PromptNow(watch) : "Command:");
             return null;
         }
         finally
@@ -646,8 +670,11 @@ internal sealed class DraftingEngine
             return (false, null, null);
         }
 
-        var promptNow = AcadInput.LastPrompt();
-        if (!CommandLineText.IsWaitingForInput(true, promptNow) || CommandLineText.HasSeparator(fix.Replacement))
+        // Only when AutoCAD asks the same question again (the prompt the input was typed at).
+        var promptNow = PromptNow(watch);
+        if (!CommandLineText.IsWaitingForInput(true, promptNow)
+            || !string.Equals(promptNow, CommandLineText.Clean(prompt), StringComparison.Ordinal)
+            || CommandLineText.HasSeparator(fix.Replacement))
         {
             return (false, null, null);
         }
@@ -656,7 +683,7 @@ internal sealed class DraftingEngine
         var before = AcadInput.History();
         AcadInput.Type(_document, fix.Replacement + "\n", echo: true);
         recorder.Typed(promptNow, fix.Replacement);
-        var result = await WaitAsync(watch, timeout, before).ConfigureAwait(true);
+        var result = await WaitAsync(watch, timeout, before, fix.Replacement).ConfigureAwait(true);
         var lines = NewLines(before);
         var again = lines.Count > 0 ? CommandLineText.FindRejection(lines) : null;
         recorder.Messages(CommandLineText.Messages(lines, promptNow).Where(l => !string.Equals(l, again, StringComparison.Ordinal)));
@@ -687,6 +714,31 @@ internal sealed class DraftingEngine
         return AcadInput.CommandType(dash) is CommandTypeFlags.CoreCmd or CommandTypeFlags.ARXCmd ? dash : null;
     }
 
+    // One line per typed command in addin.log (scripts\copilot-log.ps1 shows and analyses them), with how each wait for
+    // AutoCAD ended: "run_commands 'Outer walls' step 2/6 OFFSET 9" (last) inside: Finished in 812 ms; waits 4 in 690 ms:
+    // prompt-event 3 avg 70 ms, ended 1 avg 480 ms."
+    private void LogStep(StepRecorder recorder, int number, int count, long elapsedMs)
+    {
+        try
+        {
+            var step = recorder.Step;
+            var inputs = string.Join(" ", step.Inputs);
+            if (inputs.Length > 90)
+            {
+                inputs = inputs[..87] + "...";
+            }
+
+            var detail = recorder.Error ?? (recorder.Status == StepStatus.LeftWaiting ? $"waiting at '{recorder.WaitingAt}'" : null);
+            var rejected = recorder.RejectedCount > 0 ? $", {recorder.RejectedCount} input(s) rejected" : string.Empty;
+            CopilotLog.Info($"run_commands '{_plan.Title}' step {number}/{count} {step.Command} {inputs}: {recorder.Status} in {elapsedMs} ms{rejected}" +
+                _stepWaits.DescribeForStep() + (detail is null ? "." : $" ({detail})."));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            CopilotLog.Warn("Drafting: logging a step failed", ex);
+        }
+    }
+
     private void ReportStepFinished(int step)
     {
         try
@@ -700,99 +752,90 @@ internal sealed class DraftingEngine
     }
 
     // Waits until AutoCAD has taken the input just typed and waits for the next one (or reached a state the engine
-    // must handle). Polls on the main thread; every await gives AutoCAD's message loop the chance to process the input.
-    // "Taken" needs evidence: a prompt or command event, LASTPROMPT or CMDACTIVE changed, or new command-line history;
-    // then a settled state (CommandLineText.IsSettled): one quiet poll (no new events, nothing queued) AND AutoCAD back
-    // at the Command prompt or showing a prompt. While LASTPROMPT still shows the echo of the input ("Specify included
-    // angle: -90") AutoCAD is still working on it; judging the command then raced AutoCAD (an ARC reported as "still
-    // waiting" with its last value in the prompt). With evidence but no settled state the input counts as taken after
-    // 2 s. Without any evidence it counts as taken once AutoCAD reports nothing queued (Internal.Utils.IsInputPending)
-    // for 400 ms, or, when that helper is unavailable, after 1.2 s.
-    private async Task<WaitResult> WaitAsync(RunWatch watch, TimeSpan timeout, IReadOnlyList<string>? historyBefore)
+    // must handle). Polls on the main thread; every await gives AutoCAD's message loop the chance to process the input,
+    // and since each poll runs on AutoCAD's main thread it only runs while AutoCAD pumps messages (typically while a
+    // command waits for input). "Taken" needs evidence that AutoCAD reacted (an event, LASTPROMPT, the command line's
+    // prompt, CMDACTIVE or the history changed), then a settled state: one poll without new events, nothing queued, and
+    // the command ended, or a NEW prompt started (prompt event / the command line shows another prompt). The rules are
+    // InputSettle.Decide (pure, unit-tested; its summary tells why: in AutoCAD 2027 LASTPROMPT is the last history line,
+    // i.e. the echo of the previous answer, so the older "LASTPROMPT ends with ':'" rule never held and every input of a
+    // still-active command waited for the 2 s fallback). Without prompt evidence the input counts as taken after a quiet
+    // period with nothing queued (400 ms, 1.2 s for heavy commands); that still keeps away from the ARC race of the
+    // first real runs (an ARC still drawing for a moment after its last value). With a reaction but nothing settled it
+    // counts as taken after 2 s; without any reaction once nothing is queued for 400 ms (1.2 s when IsInputPending is
+    // unavailable). Every exit is counted per step and per call for addin.log.
+    private async Task<WaitResult> WaitAsync(RunWatch watch, TimeSpan timeout, IReadOnlyList<string>? historyBefore, string typed)
     {
         var sequence = watch.Sequence;
         var prompt = AcadInput.LastPrompt();
+        var linePrompt = AcadInput.CommandLinePrompt();
         var active = AcadInput.CommandActive();
-        var lastLine = historyBefore is { Count: > 0 } ? historyBefore[^1] : null;
+        _typedSequence = sequence;
+        _typedLinePrompt = linePrompt;
         var stopwatch = Stopwatch.StartNew();
+        var sinceChange = Stopwatch.StartNew();
         var woke = false;
         var focused = false;
         var reacted = false;
         var lastSequence = -1;
+        var seen = new Observed(sequence, prompt, linePrompt, active, null, historyBefore);
+        var signals = default(WaitSignals);
         while (true)
         {
             await Task.Delay(PollMs, CancellationToken.None).ConfigureAwait(true);
-            if (_cancellationToken.IsCancellationRequested)
+            if (await InterruptionAsync(watch, recheckModal: true).ConfigureAwait(true) is { } stop)
             {
-                return WaitResult.Cancelled;
-            }
-
-            if (watch.Vetoed is not null)
-            {
-                return WaitResult.Vetoed;
-            }
-
-            if (watch.UserCancelledCommand is not null)
-            {
-                return WaitResult.UserCancelled;
-            }
-
-            if (watch.UnexplainedCancel is not null)
-            {
-                return WaitResult.CancelledByAutoCad;
-            }
-
-            if (_dispatcher.IsModal || watch.ModalDepth > 0)
-            {
-                // Some operations disable the main window for a moment; a dialog stays.
-                await Task.Delay(300, CancellationToken.None).ConfigureAwait(true);
-                if (_dispatcher.IsModal || watch.ModalDepth > 0)
-                {
-                    return WaitResult.Dialog;
-                }
-            }
-
-            if (AcadInput.IsTextEditorActive() == true)
-            {
-                return WaitResult.TextEditor;
-            }
-
-            if (!IsActiveDocument())
-            {
-                return WaitResult.DrawingChanged;
+                return Done(watch, stop.Result, stop.Exit, stopwatch, typed, signals);
             }
 
             var elapsed = stopwatch.ElapsedMilliseconds;
             var pending = AcadInput.IsInputPending();
             var lastPromptNow = AcadInput.LastPrompt();
+            var linePromptNow = AcadInput.CommandLinePrompt();
             var activeNow = AcadInput.CommandActive();
-            var historyChanged = HistoryChanged(historyBefore, lastLine);
-            reacted |= watch.Sequence != sequence
+            var history = AcadInput.History();
+            var historyChanged = HistoryChanged(historyBefore, history);
+            var sequenceNow = watch.Sequence;
+            var now = new Observed(sequenceNow, lastPromptNow, linePromptNow, activeNow, pending, history);
+            if (!now.SameAs(seen))
+            {
+                // Anything changed: the quiet period starts again.
+                sinceChange.Restart();
+                seen = now;
+            }
+
+            reacted |= sequenceNow != sequence
                 || lastPromptNow != prompt
                 || activeNow != active
-                || historyChanged;
+                || historyChanged
+                || !string.Equals(linePromptNow, linePrompt, StringComparison.Ordinal);
+            var quiet = false;
             if (reacted)
             {
-                // AutoCAD reacted. Settle: one more poll without new events, nothing queued, and a NEW prompt (or the
-                // Command prompt) on the current line rather than the echo of the input still being processed. The
-                // prompt answered may come back with the same text (LINE's "Specify next point"): new history or a new
-                // prompt event shows that it is a new one.
-                var quiet = lastSequence == watch.Sequence;
-                lastSequence = watch.Sequence;
-                var freshPrompt = lastPromptNow != prompt || historyChanged || (watch.LastPrompt?.Sequence ?? int.MinValue) > sequence;
-                if (CommandLineText.IsSettled(reacted, quiet, pending, (activeNow & (1 | 2 | 8)) != 0, freshPrompt ? lastPromptNow : null))
-                {
-                    return WaitResult.Taken;
-                }
-
-                if (elapsed >= 2000)
-                {
-                    return WaitResult.Taken;
-                }
+                // One more poll without new events after the reaction (never on the first poll that sees it).
+                quiet = lastSequence == sequenceNow;
+                lastSequence = sequenceNow;
             }
-            else if ((pending == false && elapsed >= 400) || (pending is null && elapsed >= 1200))
+
+            var promptEvent = (watch.LastPrompt?.Sequence ?? int.MinValue) > sequence;
+            signals = new WaitSignals
             {
-                return WaitResult.Taken;
+                ElapsedMs = elapsed,
+                QuietMs = sinceChange.ElapsedMilliseconds,
+                Reacted = reacted,
+                Quiet = quiet,
+                InputPending = pending,
+                CommandActive = (activeNow & (1 | 2 | 8)) != 0,
+                NewPromptEvent = promptEvent,
+                CommandLinePrompt = linePromptNow,
+                CommandLinePromptBefore = linePrompt,
+                LastPrompt = lastPromptNow,
+                LastPromptFresh = lastPromptNow != prompt || historyChanged || promptEvent,
+                Heavy = _heavyStep,
+            };
+            if (InputSettle.Decide(signals) is { } exit)
+            {
+                return Done(watch, WaitResult.Taken, exit, stopwatch, typed, signals);
             }
 
             if (!woke && elapsed > 400)
@@ -801,70 +844,213 @@ internal sealed class DraftingEngine
                 AcadInput.WakeUp();
             }
 
-            if (!focused && elapsed > 1500)
+            if (!focused && (elapsed > 1500 || (elapsed > 400 && !reacted && pending == true)))
             {
+                // Still queued without any reaction: give the drawing the keyboard focus, like clicking into it (only
+                // when AutoCAD is the foreground application; the run already did this once at its start).
                 focused = true;
                 AcadInput.FocusDrawing();
             }
 
             if (stopwatch.Elapsed > timeout)
             {
-                return WaitResult.Timeout;
+                return Done(watch, WaitResult.Timeout, WaitExit.Timeout, stopwatch, typed, signals);
             }
         }
     }
 
-    // After a step's last input with the command still active: waits (up to SettleTimeout) until the command ended or
-    // really waits at a prompt (CommandLineText.IsWaitingForInput) with nothing queued, so "left waiting" is judged on
-    // AutoCAD's settled state and not while it is still processing the last value.
+    // After a step's last input with the command still active: waits until the command ended or really waits at a
+    // prompt (InputSettle.DecideSettle: a prompt event after the last input, or the command line shows a new prompt; or
+    // nothing queued and nothing changed for 1 s; at most 3 s), so "left waiting" is judged on AutoCAD's settled state
+    // and not while it is still processing the last value.
     private async Task<WaitResult> SettleAfterInputsAsync(RunWatch watch)
     {
         var stopwatch = Stopwatch.StartNew();
+        var sinceChange = Stopwatch.StartNew();
         var quietPolls = 0;
         var lastSequence = watch.Sequence;
-        while (stopwatch.Elapsed < SettleTimeout)
+        var seen = new Observed(lastSequence, AcadInput.LastPrompt(), AcadInput.CommandLinePrompt(), AcadInput.CommandActive(), null, null);
+        var signals = default(SettleSignals);
+        while (true)
         {
             if (!AcadInput.IsCommandActive())
             {
-                return WaitResult.Taken;
+                return Done(watch, WaitResult.Taken, WaitExit.Ended, stopwatch, null, signals);
             }
 
-            if (_cancellationToken.IsCancellationRequested)
+            if (await InterruptionAsync(watch, recheckModal: false).ConfigureAwait(true) is { } stop && stop.Exit != WaitExit.DrawingChanged)
             {
-                return WaitResult.Cancelled;
+                return Done(watch, stop.Result, stop.Exit, stopwatch, null, signals);
             }
 
-            if (watch.UserCancelledCommand is not null)
+            var sequenceNow = watch.Sequence;
+            quietPolls = sequenceNow == lastSequence ? quietPolls + 1 : 0;
+            lastSequence = sequenceNow;
+            var pending = AcadInput.IsInputPending();
+            var lastPrompt = AcadInput.LastPrompt();
+            var linePrompt = AcadInput.CommandLinePrompt();
+            var now = new Observed(sequenceNow, lastPrompt, linePrompt, AcadInput.CommandActive(), pending, null);
+            if (!now.SameAs(seen))
             {
-                return WaitResult.UserCancelled;
+                sinceChange.Restart();
+                seen = now;
             }
 
-            if (watch.UnexplainedCancel is not null)
+            signals = new SettleSignals
             {
-                return WaitResult.CancelledByAutoCad;
-            }
-
-            if (_dispatcher.IsModal || watch.ModalDepth > 0)
+                ElapsedMs = stopwatch.ElapsedMilliseconds,
+                QuietMs = sinceChange.ElapsedMilliseconds,
+                QuietPolls = quietPolls,
+                InputPending = pending,
+                CommandActive = true,
+                PromptSeen = (watch.LastPrompt?.Sequence ?? int.MinValue) > _typedSequence || InputSettle.IsNewPrompt(linePrompt, _typedLinePrompt),
+                LastPromptIsPrompt = CommandLineText.IsPrompt(lastPrompt),
+                Heavy = _heavyStep,
+            };
+            if (InputSettle.DecideSettle(signals) is { } exit)
             {
-                return WaitResult.Dialog;
-            }
-
-            if (AcadInput.IsTextEditorActive() == true)
-            {
-                return WaitResult.TextEditor;
-            }
-
-            quietPolls = watch.Sequence == lastSequence ? quietPolls + 1 : 0;
-            lastSequence = watch.Sequence;
-            if (quietPolls >= 2 && AcadInput.IsInputPending() != true && CommandLineText.IsWaitingForInput(true, AcadInput.LastPrompt()))
-            {
-                return WaitResult.Taken;
+                return Done(watch, WaitResult.Taken, exit, stopwatch, null, signals);
             }
 
             await Task.Delay(PollMs, CancellationToken.None).ConfigureAwait(true);
         }
+    }
 
-        return WaitResult.Taken;
+    // What ends a wait early, checked at every poll in this order: Stop in the panel, the command guard's veto, the
+    // user's Esc, a cancel nobody asked for, a dialog box (some operations disable the main window for a moment, so
+    // WaitAsync looks again after 300 ms), the in-place text editor, another active drawing. Null when none.
+    private async Task<(WaitResult Result, WaitExit Exit)?> InterruptionAsync(RunWatch watch, bool recheckModal)
+    {
+        if (_cancellationToken.IsCancellationRequested)
+        {
+            return (WaitResult.Cancelled, WaitExit.Cancelled);
+        }
+
+        if (watch.Vetoed is not null)
+        {
+            return (WaitResult.Vetoed, WaitExit.Vetoed);
+        }
+
+        if (watch.UserCancelledCommand is not null)
+        {
+            return (WaitResult.UserCancelled, WaitExit.UserCancelled);
+        }
+
+        if (watch.UnexplainedCancel is not null)
+        {
+            return (WaitResult.CancelledByAutoCad, WaitExit.CancelledByAutoCad);
+        }
+
+        if (_dispatcher.IsModal || watch.ModalDepth > 0)
+        {
+            if (!recheckModal)
+            {
+                return (WaitResult.Dialog, WaitExit.Dialog);
+            }
+
+            await Task.Delay(300, CancellationToken.None).ConfigureAwait(true);
+            if (_dispatcher.IsModal || watch.ModalDepth > 0)
+            {
+                return (WaitResult.Dialog, WaitExit.Dialog);
+            }
+        }
+
+        if (AcadInput.IsTextEditorActive() == true)
+        {
+            return (WaitResult.TextEditor, WaitExit.TextEditor);
+        }
+
+        if (!IsActiveDocument())
+        {
+            return (WaitResult.DrawingChanged, WaitExit.DrawingChanged);
+        }
+
+        return null;
+    }
+
+    // Ends a wait: counts its exit for the step and call lines, and logs the details of a few waits (the first ones of
+    // the AutoCAD session, and slow exits of this call) so a real run shows which prompt signals AutoCAD gave.
+    private WaitResult Done(RunWatch watch, WaitResult result, WaitExit exit, Stopwatch stopwatch, string? typed, object? signals)
+    {
+        var elapsedMs = stopwatch.ElapsedMilliseconds;
+        _stepWaits.Add(exit, elapsedMs);
+        _runWaits.Add(exit, elapsedMs);
+        try
+        {
+            var slow = exit is WaitExit.Fallback or WaitExit.SettleTimeout or WaitExit.Quiet or WaitExit.SettleQuiet or WaitExit.NoEvidenceBlind or WaitExit.Timeout;
+            var sample = _waitSamplesLogged < MaxWaitSamplesPerSession;
+            if (!sample && !(slow && _slowWaitsLogged < MaxSlowWaitsLoggedPerRun))
+            {
+                return result;
+            }
+
+            if (sample)
+            {
+                _waitSamplesLogged++;
+            }
+            else
+            {
+                _slowWaitsLogged++;
+            }
+
+            var what = typed is null ? "the last input (settle)" : $"'{Short(typed.Length == 0 ? "<Enter>" : typed)}'";
+            var state = signals switch
+            {
+                WaitSignals s => $"pending {Flag(s.InputPending)}, active {s.CommandActive}, reacted {s.Reacted}, quiet {s.QuietMs} ms, " +
+                                 $"command line '{Short(s.CommandLinePrompt ?? "n/a")}' (before '{Short(s.CommandLinePromptBefore ?? "n/a")}'), LASTPROMPT '{Short(s.LastPrompt)}'",
+                SettleSignals s => $"pending {Flag(s.InputPending)}, prompt seen {s.PromptSeen}, quiet {s.QuietMs} ms, " +
+                                   $"command line '{Short(AcadInput.CommandLinePrompt() ?? "n/a")}', LASTPROMPT '{Short(AcadInput.LastPrompt())}'",
+                _ => $"command line '{Short(AcadInput.CommandLinePrompt() ?? "n/a")}', LASTPROMPT '{Short(AcadInput.LastPrompt())}'",
+            };
+            var started = watch.LastPrompt;
+            var promptEvent = started is null
+                ? "no prompt event yet"
+                : $"last prompt event {started.Kind} '{Short(started.Message)}' ({(started.Sequence > _typedSequence ? "after" : "before")} the input)";
+            CopilotLog.Info($"Drafting: wait after {what} ended by {WaitStats.Name(exit)} in {elapsedMs} ms: {state}, {promptEvent}.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            CopilotLog.Warn("Drafting: logging a wait failed", ex);
+        }
+
+        return result;
+    }
+
+    private static string Flag(bool? value) => value switch
+    {
+        true => "yes",
+        false => "no",
+        null => "unknown",
+    };
+
+    private static string Short(string? text)
+    {
+        var clean = CommandLineText.Clean(text);
+        return clean.Length > 90 ? clean[..87] + "..." : clean;
+    }
+
+    // The prompt AutoCAD waits at now (CommandLineText.CurrentPrompt): the command line's own prompt, else the prompt of
+    // the prompt event that started after the last typed input, else LASTPROMPT (in AutoCAD 2027 the echo of the last
+    // answer, kept only as the last resort).
+    private string PromptNow(RunWatch watch) =>
+        CommandLineText.CurrentPrompt(
+            AcadInput.CommandLinePrompt(),
+            watch.LastPrompt is { } started && started.Sequence > _typedSequence ? started.Message : null,
+            AcadInput.LastPrompt());
+
+    // What one poll observed; any difference to the previous poll restarts the quiet period.
+    private readonly record struct Observed(int Sequence, string LastPrompt, string? LinePrompt, int Active, bool? Pending, IReadOnlyList<string>? History)
+    {
+        public bool SameAs(Observed other) =>
+            Sequence == other.Sequence
+            && string.Equals(LastPrompt, other.LastPrompt, StringComparison.Ordinal)
+            && string.Equals(LinePrompt, other.LinePrompt, StringComparison.Ordinal)
+            && Active == other.Active
+            && Pending == other.Pending
+            && SameLines(History, other.History);
+
+        private static bool SameLines(IReadOnlyList<string>? a, IReadOnlyList<string>? b) =>
+            ReferenceEquals(a, b) || (a is not null && b is not null && a.SequenceEqual(b, StringComparer.Ordinal));
     }
 
     private async Task<(RunOutcome Outcome, string Reason)> StopAsync(StepRecorder recorder, RunWatch watch, WaitResult result, string typed, TimeSpan timeout)
@@ -1148,15 +1334,9 @@ internal sealed class DraftingEngine
         }
     }
 
-    private static bool HistoryChanged(IReadOnlyList<string>? before, string? lastLine)
-    {
-        if (before is null || AcadInput.History() is not { Count: > 0 } now)
-        {
-            return false;
-        }
-
-        return !string.Equals(now[^1], lastLine, StringComparison.Ordinal) || !now.SequenceEqual(before, StringComparer.Ordinal);
-    }
+    // True when the history snapshot now differs from the one read before the input (a new or grown line).
+    private static bool HistoryChanged(IReadOnlyList<string>? before, IReadOnlyList<string>? now) =>
+        before is not null && now is { Count: > 0 } && !now.SequenceEqual(before, StringComparer.Ordinal);
 
     private static IReadOnlyList<string> NewLines(IReadOnlyList<string>? before)
     {

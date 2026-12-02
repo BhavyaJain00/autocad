@@ -6,7 +6,10 @@ line, the way a person drafts. The user explicitly did not want purpose-built dr
 
 - **reading** data the AI needs to plan or check its work (objects, styles, blocks, views);
 - **looking** at the drawing (pictures);
-- **safe session helpers** the command line handles badly.
+- **safe session helpers** the command line handles badly;
+- **creating new objects fast**: `draw_entities` makes lines, polylines, text, dimensions, hatches and inserts directly
+  through the API (typed, they took about 6 s per command, and text prompts failed most often). It is a general
+  primitive, not a purpose-built element tool: editing still goes through `run_commands`.
 
 New drawing behaviour usually belongs in the **instructions** (`src/AcadCopilot.Core/Agents/CopilotInstructions.cs`)
 or the **command policy** (`src/AcadCopilot.Core/Drafting/CommandTables.cs`), not in a new tool.
@@ -20,6 +23,7 @@ pipe), so a new tool needs **no change anywhere else**. Build, restart AutoCAD, 
 |---|---|---|
 | `src/AcadCopilot.Plugin/Tools/ToolRegistry.cs` | `ToolSpec`, the registry, `CreateDefault()` (calls the partial methods below in order) | foundation |
 | `src/AcadCopilot.Plugin/Tools/ToolRegistry.Drafting.cs` | `run_commands`, `cancel_command`, `undo` | drafting |
+| `src/AcadCopilot.Plugin/Tools/ToolRegistry.Draw.cs` | `draw_entities` (new objects through the API in one undo step; definition and all checks in `Core/Drafting/DrawEntitiesTool.cs` + `DrawEntitiesRequest.cs`, the AutoCAD work in `Plugin/Drafting/EntityWriter.cs`) | drafting |
 | `src/AcadCopilot.Plugin/Tools/ToolRegistry.Inspect.cs` | `get_drawing_info`, `capture_view`, `list_layers`, `list_entities`, `get_entity`, `get_sysvars` | vision |
 | `src/AcadCopilot.Plugin/Tools/ToolContext.cs` | what a handler gets: main-thread access, approvals, units, handles, log | foundation |
 | `src/AcadCopilot.Plugin/Tools/ToolRegistry.Sheets.cs` | `plan_full_set`, `arrange_drawings`, `create_sheets`, `plot_to_pdf` (definitions and pure maths in `Core/Sheets/`, AutoCAD work in `Plugin/Sheets/`) | drawing sets |

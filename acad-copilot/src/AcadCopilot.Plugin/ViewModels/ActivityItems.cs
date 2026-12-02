@@ -407,6 +407,7 @@ public sealed class ToolActivityItem : ObservableObject
     private TimeSpan? _duration;
     private string? _callTitle;
     private int? _declaredStepCount;
+    private int? _drawItemCount;
     private IReadOnlyList<CommandStepItem> _steps = [];
     private string? _outcomeText;
     private string? _learningMessage;
@@ -450,21 +451,30 @@ public sealed class ToolActivityItem : ObservableObject
     public ActivityKind Kind { get; }
 
     /// <summary>
-    /// Row title: the call's own title for run_commands ("Outer walls"), "Looked at the drawing" for capture_view,
-    /// otherwise a readable tool name ("Listed layers").
+    /// Row title: the call's own title for run_commands and draw_entities ("Outer walls"), "Looked at the drawing" for
+    /// capture_view, otherwise a readable tool name ("Listed layers").
     /// </summary>
     public string Title => Kind == ActivityKind.Commands
         ? _callTitle ?? "AutoCAD commands"
-        : ToolActivityText.WebTitle(Name, Summary, State) ?? ToolActivityText.Title(Name, State);
+        : IsDrawEntities && _callTitle is { } drawTitle
+            ? drawTitle
+            : ToolActivityText.WebTitle(Name, Summary, State) ?? ToolActivityText.Title(Name, State);
 
-    /// <summary>Muted text after the title: "3 commands" for run_commands, nothing for capture_view, else the argument summary.</summary>
+    /// <summary>
+    /// Muted text after the title: "3 commands" for run_commands, "42 objects" for draw_entities, nothing for
+    /// capture_view, else the argument summary.
+    /// </summary>
     public string SubtitleText => Kind switch
     {
         ActivityKind.Commands => StepCountText ?? string.Empty,
         ActivityKind.Look => string.Empty,
         _ when ToolActivityText.IsWebTool(Name) => string.Empty,
+        _ when IsDrawEntities && _drawItemCount is { } items => items == 1 ? "1 object" : string.Create(CultureInfo.InvariantCulture, $"{items} objects"),
         _ => Summary,
     };
+
+    /// <summary>True for a draw_entities row (new objects created directly, one undo step like a run_commands row).</summary>
+    public bool IsDrawEntities => string.Equals(Name, DrawEntitiesTool.Name, StringComparison.Ordinal);
 
     /// <summary>"1 command" / "4 commands" for run_commands (null when the count is not known).</summary>
     public string? StepCountText
@@ -753,6 +763,12 @@ public sealed class ToolActivityItem : ObservableObject
             _steps = RunCommandsArguments.Steps(arguments);
             OnPropertiesChanged(nameof(Title), nameof(Steps), nameof(HasSteps), nameof(VisibleSteps), nameof(HasHiddenSteps), nameof(MoreStepsText), nameof(StepCountText), nameof(SubtitleText));
         }
+        else if (IsDrawEntities)
+        {
+            _callTitle = RunCommandsArguments.Title(arguments) ?? _callTitle;
+            _drawItemCount = arguments?["items"] is JsonArray items ? items.Count : _drawItemCount;
+            OnPropertiesChanged(nameof(Title), nameof(SubtitleText));
+        }
     }
 
     /// <summary>
@@ -925,6 +941,7 @@ public static partial class ToolActivityText
         ["list_entities"] = ("Listing objects", "Listed objects", "List objects"),
         ["get_entity"] = ("Reading an object", "Read an object", "Read an object"),
         ["get_sysvars"] = ("Reading system variables", "Read system variables", "Read system variables"),
+        [DrawEntitiesTool.Name] = ("Drawing objects", "Drew objects", "Draw objects"),
         [DraftingTools.CancelCommand] = ("Pressing Esc", "Cancelled the active command", "Cancel the active command"),
         [DraftingTools.Undo] = ("Undoing", "Undid the last drawing step", "Undo"),
         ["acad_status"] = ("Checking the AutoCAD connection", "Checked the AutoCAD connection", "Check the AutoCAD connection"),

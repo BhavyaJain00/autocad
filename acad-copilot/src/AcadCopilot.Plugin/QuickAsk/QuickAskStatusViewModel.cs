@@ -135,7 +135,7 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
     /// <summary>True while a question or approval waits in the chat.</summary>
     public bool IsNeedsAnswer => State == QuickAskState.NeedsAnswer;
 
-    /// <summary>The run_commands calls of the request (what Undo takes back).</summary>
+    /// <summary>The run_commands and draw_entities calls of the request (what Undo takes back).</summary>
     public int UndoCalls
     {
         get => _undoCalls;
@@ -252,7 +252,7 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
                     error ??= e;
                     break;
                 case ActivityGroupItem group:
-                    calls += group.Rows.Count(r => r.Kind == ActivityKind.Commands && r.IsSucceeded);
+                    calls += group.Rows.Count(r => (r.Kind == ActivityKind.Commands || r.IsDrawEntities) && r.IsSucceeded);
                     break;
                 case UserMessageItem:
                     // The next request started without a footer for ours (should not happen): stop here.

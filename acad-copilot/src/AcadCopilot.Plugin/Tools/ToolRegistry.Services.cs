@@ -84,7 +84,7 @@ public sealed partial class ToolRegistry
         if (builtIn)
         {
             data["blocks"] = new JsonArray([.. symbols.Select(s => (JsonNode)SymbolJson(s))]);
-            data["insertExample"] = "run_commands step {\"command\":\"-INSERT\",\"inputs\":[\"E-SWITCHBOARD\",\"7'1.5,4'0\",\"\",\"\",\"0\",\"SB1\"]} after SETVAR CLAYER E-SWCH";
+            data["insertExample"] = "draw_entities item {\"type\":\"insert\",\"name\":\"E-SWITCHBOARD\",\"at\":\"7'1.5,4'0\",\"rotation\":0,\"layer\":\"E-SWCH\",\"attributes\":[{\"tag\":\"ID\",\"value\":\"SB1\"}]}";
         }
 
         var total = import.Imported.Count + import.Replaced.Count + import.Existing.Count;
@@ -92,7 +92,7 @@ public sealed partial class ToolRegistry
             CultureInfo.InvariantCulture,
             $"{total} blocks ready ({import.Imported.Count} imported, {import.Replaced.Count} redefined, {import.Existing.Count} already in the drawing) from {Path.GetFileName(import.File)}") +
             (layers.Count > 0 ? "; layers created: " + string.Join(", ", layers) + "." : ".") +
-            (builtIn ? " Place them with -INSERT on their layers (blocks lists layer, base point and the label prompt); finish with place_services_legend." : string.Empty);
+            (builtIn ? " Place them with draw_entities insert items on their layers (blocks lists layer, base point and the label prompt; the label tag is ID); finish with place_services_legend." : string.Empty);
         context.Log(message);
         return ToolResult.Ok(message, data);
     }

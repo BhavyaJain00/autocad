@@ -41,6 +41,13 @@ JSON snapshots and runs the page's commands (contract: `web-panel/src/lib/host/p
 `ACADCOPILOT_PANEL=wpf` before starting AutoCAD to force the WPF panel, `ACADCOPILOT_DEVTOOLS=1` for the page's developer
 tools (F12).
 
+### Watching and analysing what the AI does
+
+`scripts\copilot-log.ps1` reads `%LOCALAPPDATA%\AcadCopilot\logs\addin.log` (every tool call, every drawing stage and
+each AutoCAD command typed, with timings and problems): without arguments it follows the log live in colour; `-Report`
+summarises a period (`-Since session|today|all|<hours>`): tool calls, seconds per typed command, slowest stages and
+commands, problems, warnings and hints; `-Save file.txt` keeps the report.
+
 ## Status (0.1.0, 2026-11-17)
 
 | What | State |

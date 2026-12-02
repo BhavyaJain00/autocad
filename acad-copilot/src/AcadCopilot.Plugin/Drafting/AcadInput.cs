@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AcadCopilot.Core.Diagnostics;
@@ -16,9 +17,9 @@ namespace AcadCopilot.Plugin.Drafting;
 /// Public API: <see cref="Document.SendStringToExecute"/> (typing), system variables (CMDACTIVE, LASTPROMPT...).
 /// Undocumented helpers of <c>Autodesk.AutoCAD.Internal.Utils</c> in acmgd.dll (present in AutoCAD 2027 26.0, verified
 /// by reflection; not supported by Autodesk): GetLastCommandLines (command-line history), IsInputPending, IsTextEditorActive,
-/// SetFocusToDwgView and IsCommandNameInUse. Each is called through its own non-inlined method so a missing member
-/// cannot break the caller, and is switched off for the session after its first failure (the engine then falls back to
-/// public signals only).
+/// SetFocusToDwgView, IsCommandNameInUse and GetCommandPromptString (the last one by reflection). Each is called through
+/// its own non-inlined method so a missing member cannot break the caller, and is switched off for the session after
+/// its first failure (the engine then falls back to public signals only).
 /// </para>
 /// </summary>
 internal static class AcadInput
@@ -29,6 +30,8 @@ internal static class AcadInput
     private static bool _editorBroken;
     private static bool _focusBroken;
     private static bool _commandTypeBroken;
+    private static bool _commandPromptBroken;
+    private static Func<string?>? _commandPromptReader;
 
     /// <summary>Lines of command-line history read per snapshot.</summary>
     public const int HistoryLines = 24;
@@ -56,8 +59,51 @@ internal static class AcadInput
     /// <summary>True when an ordinary or transparent command (or a dialog) is active.</summary>
     public static bool IsCommandActive() => (CommandActive() & (1 | 2 | 8)) != 0;
 
-    /// <summary>LASTPROMPT, the last line shown in the command line, cleaned ("Specify next point or [Undo]:").</summary>
+    /// <summary>
+    /// LASTPROMPT, cleaned. In AutoCAD 2027 this is the last line of the command-line HISTORY: while a command waits
+    /// for input it shows the echo of the previous answer ("Command: LINE", "Specify first point: 0,0", "1 found"), not
+    /// the prompt being asked (seen in the transcripts of real runs). Use <see cref="CurrentPrompt"/> for the prompt.
+    /// </summary>
     public static string LastPrompt() => CommandLineText.Clean(GetString("LASTPROMPT"));
+
+    /// <summary>
+    /// The prompt the command line shows now ("Specify next point or [Undo]:"), cleaned, or null when unknown. Reads
+    /// the undocumented Internal.Utils.GetCommandPromptString (present in AutoCAD 2027's acmgd.dll), looked up by
+    /// reflection so a missing member cannot break the build or the caller; switched off for the session after its
+    /// first failure.
+    /// </summary>
+    public static string? CommandLinePrompt()
+    {
+        if (_commandPromptBroken)
+        {
+            return null;
+        }
+
+        try
+        {
+            _commandPromptReader ??= CreateCommandPromptReader();
+            if (_commandPromptReader is null)
+            {
+                _commandPromptBroken = true;
+                CopilotLog.Warn("Drafting: Internal.Utils.GetCommandPromptString is not available; the prompt is read from prompt events and LASTPROMPT only");
+                return null;
+            }
+
+            return CommandLineText.Clean(_commandPromptReader());
+        }
+        catch (Exception ex)
+        {
+            _commandPromptBroken = true;
+            CopilotLog.Warn("Drafting: Internal.Utils.GetCommandPromptString failed; the prompt is read from prompt events and LASTPROMPT only", ex);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The prompt AutoCAD waits at, as well as it can be known without the drafting engine's prompt events: the command
+    /// line's own prompt when available, else LASTPROMPT (<see cref="CommandLineText.CurrentPrompt"/>).
+    /// </summary>
+    public static string CurrentPrompt() => CommandLineText.CurrentPrompt(CommandLinePrompt(), null, LastPrompt());
 
     /// <summary>A system variable, or null when it cannot be read.</summary>
     public static object? Get(string name)
@@ -257,6 +303,13 @@ internal static class AcadInput
 
     /// <summary>Elapsed-time helper for log lines.</summary>
     public static string Ms(Stopwatch stopwatch) => stopwatch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms";
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Func<string?>? CreateCommandPromptReader()
+    {
+        var method = typeof(InternalUtils).GetMethod("GetCommandPromptString", BindingFlags.Public | BindingFlags.Static, System.Type.EmptyTypes);
+        return method is not null && method.ReturnType == typeof(string) ? method.CreateDelegate<Func<string?>>() : null;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static IReadOnlyList<string> ReadHistory(int lines) => InternalUtils.GetLastCommandLines(lines, true) ?? [];

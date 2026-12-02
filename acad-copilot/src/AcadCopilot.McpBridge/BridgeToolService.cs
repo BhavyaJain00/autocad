@@ -272,23 +272,23 @@ public sealed class BridgeToolService
 
     /// <summary>
     /// An AutoCAD tool call. All of this bridge's AutoCAD calls pass a FIFO gate, so calls the CLI sends together (the next
-    /// run_commands stage queued behind the current one) reach AutoCAD in order, one at a time; a run_commands that waited
-    /// behind a run_commands that failed is skipped, so a queued stage never builds on a broken one. Read results of
+    /// run_commands or draw_entities stage queued behind the current one) reach AutoCAD in order, one at a time; a drawing
+    /// stage that waited behind a drawing stage that failed is skipped, so a queued stage never builds on a broken one. Read results of
     /// <see cref="ResponseCache.DrawingTools"/> are served from the cache while the drawing revision is unchanged; every
     /// other call clears those entries.
     /// </summary>
     private async Task<BridgeCallResult> CallAcadAsync(string name, JsonObject? arguments, CancellationToken cancellationToken)
     {
         var failedBefore = Interlocked.Read(ref _failedStages);
-        var isStage = name == AcadCopilot.Core.Drafting.DraftingTools.RunCommands;
+        var isStage = AcadCopilot.Core.Drafting.DrawEntitiesTool.IsDrawingCall(name);
         using var turn = await _acadGate.EnterAsync(cancellationToken).ConfigureAwait(false);
         if (isStage && Interlocked.Read(ref _failedStages) > failedBefore)
         {
             Interlocked.Increment(ref _failedStages);
             var title = arguments?["title"] is JsonValue titleValue && titleValue.TryGetValue<string>(out var t) ? $" '{t}'" : string.Empty;
-            CopilotLog.Info($"Queued run_commands{title} skipped: a run_commands sent before it failed.");
+            CopilotLog.Info($"Queued {name}{title} skipped: a drawing stage sent before it failed.");
             return new BridgeCallResult(
-                ToolResult.Fail($"Skipped: this queued run_commands{title} was not typed because a run_commands call sent before it failed. Look at that result and the drawing (capture_view), fix the failed stage, then send this stage again.").ToJson(),
+                ToolResult.Fail($"Skipped: this queued {name}{title} was not run because a run_commands or draw_entities call sent before it failed. Look at that result and the drawing (capture_view), fix the failed stage, then send this stage again.").ToJson(),
                 IsError: true);
         }
 

@@ -45,6 +45,7 @@ public sealed class DraftingToolHandler(FakePipeHandler inner) : IPipeHandler
                 Tool("get_drawing_info", ToolRisk.Read),
                 Tool("list_layers", ToolRisk.Read),
                 Tool("run_commands", ToolRisk.Write),
+                Tool("draw_entities", ToolRisk.Write),
             ],
         };
     }
@@ -58,7 +59,7 @@ public sealed class DraftingToolHandler(FakePipeHandler inner) : IPipeHandler
                 return ToolResult.Ok($"House.dwg at revision {Revision}.", new JsonObject { ["revision"] = Revision }) with { Revision = Revision };
             case "list_layers":
                 return ToolResult.Ok("2 layers.", new JsonObject { ["layers"] = new JsonArray("0", "A-WALL") }) with { Revision = Revision };
-            case "run_commands":
+            case "run_commands" or "draw_entities":
                 var title = call.Arguments?["title"]?.GetValue<string>() ?? "stage";
                 if (StageDelay > TimeSpan.Zero)
                 {
@@ -271,6 +272,32 @@ public sealed class BridgeFeatureTests
         // A stage sent after the failure was seen (not queued behind it) runs normally.
         handler.StageDelay = TimeSpan.Zero;
         Assert.False((await service.CallToolAsync("run_commands", new JsonObject { ["title"] = "Openings again" }, None)).IsError);
+    }
+
+    [Fact]
+    public async Task Draw_entities_is_a_queued_stage_like_run_commands()
+    {
+        var (acad, handler) = Start();
+        await using var _ = acad;
+        await using var link = new AcadLink(acad.Options());
+        var service = new BridgeToolService(link, panel: true);
+        await service.CallToolAsync("get_drawing_info", null, None); // connect first
+        handler.StageDelay = TimeSpan.FromMilliseconds(300);
+        handler.FailingStages.Add("Walls");
+
+        var walls = service.CallToolAsync("draw_entities", new JsonObject { ["title"] = "Walls" }, None);
+        await Task.Delay(50);
+        var labels = service.CallToolAsync("run_commands", new JsonObject { ["title"] = "Openings" }, None);
+        await Task.Delay(20);
+        var text = service.CallToolAsync("draw_entities", new JsonObject { ["title"] = "Room names" }, None);
+        var results = await Task.WhenAll(walls, labels, text);
+
+        Assert.All(results, r => Assert.True(r.IsError));
+        Assert.Contains("Skipped: this queued run_commands", results[1].Text, StringComparison.Ordinal);
+        Assert.Contains("Openings", results[1].Text, StringComparison.Ordinal);
+        Assert.Contains("Skipped: this queued draw_entities", results[2].Text, StringComparison.Ordinal);
+        Assert.Contains("Room names", results[2].Text, StringComparison.Ordinal);
+        Assert.Equal(["Walls"], handler.TypedStages);
     }
 
     [Fact]

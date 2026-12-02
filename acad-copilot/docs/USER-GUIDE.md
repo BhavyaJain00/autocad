@@ -790,4 +790,11 @@ Server", which is also installed on this PC. The two do not interfere.
     *check_drawing*. Move one wall line by an inch and ask *"check the drawing"*: it should name the room and the size.
     Say *"bedrooms can be 9 by 10"* and check that the next plan accepts a 9'x10' bedroom. If you have an office
     template, say *"use my template <path>.dwt"* and check that its layers and styles arrive.
+9k. Direct drawing (`draw_entities`): ask for a 10 x 12 ft room with a door, a window, the room name and dimensions.
+    The walls, door swing, text and dimensions should appear at once (the activity row shows the stage title and
+    *N objects*, typically well under a second), with no typing on the command line. Check: text centred where asked
+    (`mc`), dimensions in the current style (ARCH-48 after set-up), a SOLID hatch behind the lines, and missing
+    layers created with the A-* colours. Press **Ctrl+Z** once (or ask *"undo that"*): the whole call disappears in
+    one step, and the undo tool still takes back an earlier run_commands stage. Ask for a block that does not exist:
+    the answer should say nothing was drawn and suggest `insert_symbol_library`.
 10. If anything fails, keep `%LOCALAPPDATA%\AcadCopilot\logs\addin.log` and `bridge.log` and describe what you saw.

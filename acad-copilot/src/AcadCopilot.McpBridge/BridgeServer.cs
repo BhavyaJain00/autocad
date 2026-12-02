@@ -22,8 +22,10 @@ public static class BridgeServer
         "1) Start with get_drawing_info: drawing units (INSUNITS/LUNITS: whether 1 unit is an inch, a foot or a " +
         "millimetre), extents, current layer, current view, and whether a command is still active. All coordinates " +
         "and lengths in every tool are in drawing units. " +
-        "2) Draw and edit with run_commands: each step is one AutoCAD command (LINE, PLINE, OFFSET, TRIM, -HATCH, " +
-        "DIMLINEAR, -LAYER, ZOOM...) and the inputs typed at its prompts (\"\" presses Enter). The user watches every " +
+        "2) Create new objects with draw_entities (lines, polylines, rectangles, circles, arcs, text, mtext, dimensions, " +
+        "hatches, block inserts made directly in one undo step: fast, exact, no prompts). Edit with run_commands: each " +
+        "step is one AutoCAD command (OFFSET, TRIM, FILLET, MOVE, COPY, -LAYER, ZOOM...) and the inputs typed at its " +
+        "prompts (\"\" presses Enter). The user watches every " +
         "command and value appear in the command line. One call is one undo step; the result lists the prompts AutoCAD " +
         "showed, inputs it rejected, commands left waiting (cancelled with Esc) and the entities created, modified or " +
         "erased. Prefer the dash forms of commands that open dialogs (-LAYER, -HATCH, -INSERT). Saving, plotting, " +
@@ -31,7 +33,7 @@ public static class BridgeServer
         "3) Check your work like a drafter: capture_view returns a picture of the current view (PNG) to look at, and " +
         "list_entities, get_entity, list_layers and get_sysvars return exact geometry and settings. Look after every " +
         "major step and fix what is wrong before continuing. " +
-        "4) undo reverts your last run_commands calls; cancel_command presses Esc if a command is stuck. " +
+        "4) undo reverts your last run_commands / draw_entities calls; cancel_command presses Esc if a command is stuck. " +
         "If tools report that AutoCAD is not reachable, call acad_status. " +
         "5) Learn: recall_knowledge before drawing and follow the user's rules and style; remember_rule when the user " +
         "corrects you or states a preference, save_recipe after a stage works, save_lesson after fixing a mistake, " +

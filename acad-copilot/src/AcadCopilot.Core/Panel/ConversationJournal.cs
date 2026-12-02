@@ -92,14 +92,14 @@ public sealed partial class ConversationJournal
         }
     }
 
-    /// <summary>Successful run_commands calls of the current job.</summary>
+    /// <summary>Successful drawing calls (run_commands, draw_entities) of the current job.</summary>
     public int DrawingStages
     {
         get
         {
             lock (_gate)
             {
-                return _calls.Count(c => c.Name == Drafting.DraftingTools.RunCommands && c.Success == true);
+                return _calls.Count(c => Drafting.DrawEntitiesTool.IsDrawingCall(c.Name) && c.Success == true);
             }
         }
     }
@@ -117,7 +117,7 @@ public sealed partial class ConversationJournal
                 return _planChangedInJob
                     && _plan is { Tasks.Count: >= 3 } plan
                     && plan.Tasks.All(t => t.Status is PlanTaskStatus.Completed or PlanTaskStatus.Skipped or PlanTaskStatus.Failed)
-                    && _calls.Any(c => c.Name == Drafting.DraftingTools.RunCommands && c.Success == true);
+                    && _calls.Any(c => Drafting.DrawEntitiesTool.IsDrawingCall(c.Name) && c.Success == true);
             }
         }
     }
@@ -284,7 +284,7 @@ public sealed partial class ConversationJournal
 
             if (includeCurrentJob && _calls.Count > 0)
             {
-                builder.Append("DONE IN THIS JOB (tool calls, oldest first; run_commands that succeeded are in the drawing):\n");
+                builder.Append("DONE IN THIS JOB (tool calls, oldest first; run_commands and draw_entities that succeeded are in the drawing):\n");
                 foreach (var call in _calls.Where(c => c.Name is not ("capture_view" or "list_entities" or "get_entity" or "get_sysvars" or "list_layers")).TakeLast(30))
                 {
                     builder.Append("- ").Append(call.Name);

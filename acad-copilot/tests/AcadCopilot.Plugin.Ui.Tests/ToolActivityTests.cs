@@ -37,6 +37,25 @@ public sealed class ToolActivityTests : IDisposable
     }
 
     [Fact]
+    public void Draw_entities_rows_show_the_call_title_and_object_count()
+    {
+        var group = new ActivityGroupItem();
+        var row = group.Add("c1", DrawEntitiesTool.Name, "title: Outer walls, items: 3 items", "acad");
+        Assert.True(row.IsDrawEntities);
+        Assert.Equal(ActivityKind.Other, row.Kind);
+        Assert.Equal("Drawing objects", row.Title);
+
+        row.ApplyArguments(new JsonObject
+        {
+            ["title"] = "Outer walls",
+            ["items"] = new JsonArray(new JsonObject { ["type"] = "line" }, new JsonObject { ["type"] = "line" }, new JsonObject { ["type"] = "text" }),
+        });
+        Assert.Equal("Outer walls", row.Title);
+        Assert.Equal("3 objects", row.SubtitleText);
+        Assert.Equal("Drew objects", ToolActivityText.Title(DrawEntitiesTool.Name, ActivityState.Succeeded));
+    }
+
+    [Fact]
     public void Command_echo_shows_inputs_like_the_command_line()
     {
         Assert.Equal("LINE  0,0 -> @30'<0 -> @40'<90", new CommandStepItem(1, "line", ["0,0", "@30'<0", "@40'<90", ""], null).Text);

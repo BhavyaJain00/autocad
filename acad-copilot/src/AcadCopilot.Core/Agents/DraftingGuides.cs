@@ -27,54 +27,55 @@ public static class DraftingGuides
             "Dog-legged stair",
             ["stair", "stairs", "staircase", "steps", "dog-legged", "doglegged", "flight", "landing", "tread", "treads", "riser", "risers"],
             "Layer A-STRS. Riser 6-7\", tread 10\" or more, flight 3'0-3'6 wide, mid-landing at least the flight width; e.g. 18 risers of 7\" for 10'6 floor to floor (9 per flight, 8 treads of 10\" = 6'8 per flight). " +
-            "Draw the two flight outlines and the landing with RECTANG or PLINE, the first tread LINE across a flight, then -ARRAY [\"L\",\"\",\"R\",<rows>,<columns>,<spacing>] " +
-            "(N rows and 1 column for treads stepping in Y, 1 row and N columns for X, negative spacing to go down/left). " +
-            "Walking line: PLINE along the middle of the flights whose last segment is \"W\",\"3\",\"0\",<arrow tip>, then \"\", and TEXT \"UP\" at its start. " +
+            "With draw_entities: the two flight outlines and the landing as rectangles, and every tread as a line across its flight (one item each, " +
+            "spaced by the tread). Walking line: PLINE (run_commands) along the middle of the flights whose last segment is \"W\",\"3\",\"0\",<arrow tip>, " +
+            "then \"\", and a text \"UP\" at its start. " +
             "Upper floors: the same outline, a diagonal break line (two short zig-zag LINEs) across the cut flight, \"DN\" on the lower flight. Check that the risers fit the floor height and the landing is clear of doors."),
         new(
             "Elevation",
             ["elevation", "elevations", "facade", "façade"],
             "Layer A-ELEV, projected from the plan (draw it below or beside the plan, at least 20' away; vertical lines from the plan's wall corners and openings). " +
-            "Thick ground line PLINE width 2; plinth 1'6 unless told; floor to floor 10'6; slab bands 5\" (two LINEs); sills 3'0 above floor; lintels and door heads 7'0; parapet 3'0 with a 3\" coping band. " +
-            "Windows and doors as RECTANG with an OFFSET 2\" frame inside; ventilators 2'x1'6 at 7'0 head height. -HATCH for materials (brick ANSI31 24 or AR-BRSTD 1, plaster as AR-SAND 1, glass ANSI32 12) and SOLID for dark openings if wanted. " +
-            "Level markers: a small triangle (PLINE) + TEXT like \"+10'-6\\\" FFL\" at each floor; vertical dimensions (plinth, floors, parapet) on one side; title \"FRONT ELEVATION\" 12 high with the scale."),
+            "Draw with draw_entities. Thick ground line: polyline width 2; plinth 1'6 unless told; floor to floor 10'6; slab bands 5\" (two LINEs); sills 3'0 above floor; lintels and door heads 7'0; parapet 3'0 with a 3\" coping band. " +
+            "Windows and doors as rectangles with a 2\" frame rectangle inside; ventilators 2'x1'6 at 7'0 head height. Hatch items for materials (brick ANSI31 24 or AR-BRSTD 1, plaster as AR-SAND 1, glass ANSI32 12) and SOLID for dark openings if wanted. " +
+            "Level markers: a small triangle (polyline) + text like \"+10'-6\\\" FFL\" at each floor; vertical dimensions (plinth, floors, parapet) on one side; title \"FRONT ELEVATION\" 12 high with the scale."),
         new(
             "Section",
             ["section", "sections", "sectional", "cut"],
-            "Layer A-ELEV (cut parts thicker, PLINE width 1 or lineweight 0.5). Pick the cut through the stair and a toilet or kitchen. " +
+            "Layer A-ELEV (cut parts thicker: polyline width 1 or lineweight 0.5). Pick the cut through the stair and a toilet or kitchen. " +
             "Cut walls and slabs thick and hatched: AR-CONC 1 for RCC slabs, beams and lintels, ANSI31 24 for brick, EARTH 24 below ground; slab 5\", plinth 1'6, floor to floor 10'6, parapet 3'. " +
-            "Stair as one PLINE of risers and treads with the landing; doors and windows beyond as thin outlines. Footings dashed (HIDDEN linetype) and marked \"indicative - by structural engineer\". " +
+            "Stair as one polyline of risers and treads with the landing; doors and windows beyond as thin outlines. Footings dashed (HIDDEN linetype) and marked \"indicative - by structural engineer\". " +
             "Level markers at each floor, vertical dimensions on one side, title \"SECTION A-A\" and section marks (A ... A with arrows) on the plan."),
         new(
             "Site plan",
             ["site", "plot", "compound", "setback", "setbacks", "gate", "road", "location", "key"],
             "Scale 1/8\"=1'-0\": text heights doubled (names 18, notes 12, title 24), DIMSCALE 96 and a dimension style ARCH-96 (same variables as ARCH-48). " +
-            "Layer A-SITE: plot boundary PLINE, compound wall 9\" (OFFSET inwards) with a gate opening (12' for cars, 3'-4' wicket) and its swing; " +
+            "Layer A-SITE: plot boundary polyline, compound wall 9\" (OFFSET inwards) with a gate opening (12' for cars, 3'-4' wicket) and its swing; " +
             "the building outline from the ground floor; setbacks dimensioned on all four sides; road along the facing side with its width and \"ROAD\" text; parking with a car outline 6'x14'; " +
             "north arrow; title \"SITE PLAN\" with the scale. Setbacks come from local bylaws: use the user's numbers and mark assumed ones."),
         new(
             "Furniture",
             ["furniture", "furnish", "bed", "beds", "sofa", "dining", "wardrobe", "kitchen", "counter", "toilet", "wc", "basin", "layout"],
-            "Layer A-FURN, simple RECTANG/CIRCLE/ARC outlines (or existing blocks with -INSERT; list_entities type INSERT shows the block names in use). " +
+            "Layer A-FURN, simple rectangle / circle / arc items in one draw_entities call (or insert items for existing blocks; list_entities type INSERT shows the block names in use). " +
             "Double bed 6'x6'6 head against a wall, single bed 3'x6'6, side tables 1'6x1'6, wardrobe 2' deep (2'-6' wide), sofa 3' deep, centre table 2'x4', dining 3'x5' with 1'6x1'6 chairs, " +
             "kitchen counter 2' deep along two walls (L) with a sink 2'x1'6 under the window and the hob 2'x1'8 away from the door, fridge 2'6x2'6; " +
             "toilet: WC 1'6x2'3 (EWC) or Indian WC 1'6x2'0, basin 1'6x1'4, shower area 3'x3'. Keep 2'6-3' clear in front of beds and counters and never block door swings or windows."),
         new(
             "Hatching",
             ["hatch", "hatching", "pattern", "patterns", "fill", "solid", "materials"],
-            "-HATCH [\"P\",<pattern>,<scale>,<angle>,<point inside>,\"\"]; SOLID: [\"P\",\"S\",<point>,\"\"]. The area must be closed and on screen (ZOOM W first); one area per -HATCH; layer A-HATCH. " +
+            "Prefer draw_entities hatch items: the boundary corners as points, pattern, scale, angle, layer A-HATCH (exact, no picking). To fill an existing closed area by picking: " +
+            "-HATCH [\"P\",<pattern>,<scale>,<angle>,<point inside>,\"\"]; SOLID: [\"P\",\"S\",<point>,\"\"] (area closed and on screen, ZOOM W first; one area per -HATCH). " +
             "Patterns at 1/4\"=1'-0\": ANSI31 24 brick, AR-CONC 1 RCC, EARTH 24 ground, AR-SAND 1 plaster, ANSI37 24 tiles, AR-PARQ1 1 wood. If a hatch fails (\"no valid boundary\"), close the gap or ZOOM in and pick a point further inside."),
         new(
             "Electrical layout",
             ["electrical", "electric", "wiring", "switchboard", "socket", "sockets", "light", "lights", "fan", "fans", "db", "earthing"],
-            "First draft for the electrician, on a COPY of the floor plan. insert_symbol_library, then -INSERT the E-* blocks on E-SWCH / E-LITE / E-POWR " +
+            "First draft for the electrician, on a COPY of the floor plan. insert_symbol_library, then draw_entities insert items for the E-* blocks (label: attributes [{tag: ID, value}]) on E-SWCH / E-LITE / E-POWR " +
             "(switchboard 4'-0\" high on the door latch side, sockets 1'-0\", a fan and a light per room, 15A points for kitchen, geyser and washing machine, " +
-            "AC 7'-0\", DB near the main door), wiring as ARCs from the switchboards, then place_services_legend (legend + the DRAFT note). " +
+            "AC 7'-0\", DB near the main door), wiring as 3-point arcs from the switchboards, then place_services_legend (legend + the DRAFT note). " +
             "Never give loads, wire sizes or MCB ratings as designed. Full norms: recipe \"Electrical layout (first draft)\"."),
         new(
             "Plumbing layout",
             ["plumbing", "drainage", "drain", "water", "supply", "pipe", "pipes", "stack", "shaft", "trap", "chamber", "tank", "sewer"],
-            "First draft for the plumber, on a COPY of the floor plan. insert_symbol_library, then the P-* blocks (P-FIXT fixtures and traps, " +
+            "First draft for the plumber, on a COPY of the floor plan. insert_symbol_library, then draw_entities insert items for the P-* blocks (P-FIXT fixtures and traps, " +
             "P-DRAN stacks / drains / inspection chambers, P-WATR supply / tank); stacks on outer walls or shafts, slopes 1:40-1:60 written on the " +
             "outlet arrows, inspection chambers in the setback, then place_services_legend (legend + the DRAFT note). Never give pipe sizes, slopes " +
             "or venting as designed. Full norms: recipe \"Plumbing layout (first draft)\"."),
@@ -94,7 +95,7 @@ public static class DraftingGuides
             "Full drawing set",
             ["full", "set", "sheet", "sheets", "pdf", "layouts", "submission", "arrange", "titleblock"],
             "From the approved ground floor plan: plan_full_set first (stages with coordinates, levels, section cut, schedule, areas), update_plan with its stages, " +
-            "then draft each stage with run_commands at its place (recall_knowledge with the stage's guide: stair, elevation, section, site plan, furniture), asking before each new drawing. " +
+            "then draft each stage with draw_entities (and run_commands for edits) at its place (recall_knowledge with the stage's guide: stair, elevation, section, site plan, furniture), asking before each new drawing. " +
             "Upper floors: COPY the ground floor's outer walls, stair and wet areas by the plan spacing it gives, so walls and stairs stay stacked. " +
             "Levels unless the user says otherwise: plinth 1'6, floors 10'6, sill 3', lintel 7', parapet 3'. Every drawing gets its title and a \"SCALE ...\" line. " +
             "Then arrange_drawings (preview_only first; labels name untitled drawings), create_sheets (A3 unless asked; A-001 site, A-101 plans, A-201 elevations, " +
