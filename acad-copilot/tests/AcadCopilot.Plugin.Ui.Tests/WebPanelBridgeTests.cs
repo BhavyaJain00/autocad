@@ -255,6 +255,30 @@ public sealed class WebPanelBridgeTests : IDisposable
         shell.Dispose();
     });
 
+    [Fact]
+    public void Close_button_asks_the_host_to_hide_the_palette() => Sta.Run(() =>
+    {
+        var panelSettings = new PanelSettingsStore(Path.Combine(_temp, Guid.NewGuid().ToString("N") + ".json"));
+        var settings = new CopilotSettingsStore(Path.Combine(_temp, Guid.NewGuid().ToString("N") + "-settings.json"));
+        using var shell = new CopilotPanelViewModel(
+            new SingleSessionHub(FakeBackend.Create()),
+            session => new ChatViewModel(session, Dispatcher.CurrentDispatcher, null, panelSettings, settings),
+            canCreateTabs: false);
+        var closed = 0;
+        var bridge = new WebPanelBridge(shell, layout: null, Dispatcher.CurrentDispatcher, new FakeChannel(), () => true, new WebPanelMedia(), closePanel: () => closed++);
+        Ready(bridge);
+
+        Run(bridge, new { cmd = "panel.close" });
+        Assert.Equal(1, closed);
+
+        // Without a host action (tests, WPF fallback) the command is ignored.
+        var (plain, _, _, plainShell) = Create(FakeBackend.Create());
+        Ready(plain);
+        Run(plain, new { cmd = "panel.close" });
+        plainShell.Dispose();
+        return Task.CompletedTask;
+    });
+
     private static void Ready(WebPanelBridge bridge) => Run(bridge, new { cmd = "ready", v = 1 });
 
     private static void Run(WebPanelBridge bridge, object command) =>

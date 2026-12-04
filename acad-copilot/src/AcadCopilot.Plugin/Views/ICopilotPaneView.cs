@@ -29,6 +29,9 @@ public interface ICopilotPaneView
 
     /// <summary>Shows the tab of chat session <paramref name="sessionId"/>.</summary>
     void ShowSession(string? sessionId);
+
+    /// <summary>The pane's own × button was pressed (the palette has no title bar): the host hides the palette.</summary>
+    event EventHandler? CloseRequested;
 }
 
 /// <summary>Creates the panel's view models the same way for both panes.</summary>

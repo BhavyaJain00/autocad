@@ -103,9 +103,18 @@ public sealed class PaletteHost : IDisposable
             FocusLayout = _focus?.Controller,
         };
         _pane = CreatePane(paneOptions);
+
+        // Both panes draw their own top bar (chat menu, ⋮ and ×), so the palette drops AutoCAD's title strip and the
+        // panel fills the whole right edge like a browser side panel.
+        _pane.CloseRequested += (_, _) =>
+        {
+            CopilotLog.Info("Palette: closed from the panel's × button.");
+            Hide(); // OnStateChanged saves Visible = false
+        };
+
         var paletteSet = new PaletteSet(Title, PaletteId)
         {
-            Style = PaletteSetStyles.ShowCloseButton | PaletteSetStyles.ShowAutoHideButton | PaletteSetStyles.ShowPropertiesMenu,
+            Style = PaletteSetStyles.NoTitleBar,
             DockEnabled = DockSides.Left | DockSides.Right,
             MinimumSize = new System.Drawing.Size((int)MinDockWidth - 20, 320),
             KeepFocus = true,

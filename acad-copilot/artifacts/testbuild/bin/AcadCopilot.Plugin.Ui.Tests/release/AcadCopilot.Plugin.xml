@@ -3448,19 +3448,30 @@
         </member>
         <member name="T:AcadCopilot.Plugin.Resources.PanelThemes">
             <summary>
-            Builds the color palette resource dictionary for a <see cref="T:AcadCopilot.Plugin.Resources.PanelTheme"/>. Every style in CopilotPane.xaml uses
-            these keys through DynamicResource, so swapping the dictionary re-themes the whole panel. The tones follow AutoCAD
-            2027's own palettes (Themes\DarkTheme.xbel / LightTheme.xbel in the AutoCAD folder): the blue-gray #3B4453 palette
-            body, #454F61 lists, #4E5A6E hover and #2E3440 borders in the dark theme; #F2F2F2 palettes, white lists, #D1EBFA hover
-            and the #0160BF accent in the light theme, so the docked palette reads as part of AutoCAD. "Accent" fills buttons;
-            "AccentText" is the accent for text and icons on panel and card backgrounds (lighter in the dark theme, for contrast).
-            "SegmentTrack" / "SegmentSelected" draw the two-way switches (provider tabs, Watch / Fast). "Recording" is the red of
-            the listening mic (white "RecordingForeground" on it, "RecordingSoft" behind the "Listening..." strip, "RecordingText"
-            for red text on panel backgrounds).
+            Builds the color palette resource dictionaries. Every style uses these keys through DynamicResource, so swapping the
+            dictionary re-themes a whole view. "Accent" fills buttons; "AccentText" is the accent for text and icons on panel and
+            card backgrounds. "SegmentTrack" / "SegmentSelected" draw two-way switches. "Recording" is the red of the listening
+            mic (white "RecordingForeground" on it, "RecordingSoft" behind the "Listening..." strip, "RecordingText" for red text
+            on panel backgrounds).
+            <para>
+            <see cref="M:AcadCopilot.Plugin.Resources.PanelThemes.Create(AcadCopilot.Plugin.Resources.PanelTheme)"/> is the classic palette in AutoCAD 2027's own tones (Themes\DarkTheme.xbel / LightTheme.xbel: the
+            blue-gray #3B4453 palette body in the dark theme, #F2F2F2 and the #0160BF accent in the light theme), used by the Quick
+            Ask button and box that float over the drawing. <see cref="M:AcadCopilot.Plugin.Resources.PanelThemes.CreatePane(AcadCopilot.Plugin.Resources.PanelTheme)"/> is the AI Copilot side panel's own look: a
+            near-black (or white) browser-style side panel with soft rounded cards, a deep-blue glow rising behind the message box
+            and the AI Copilot brand gradient (sky blue, violet, amber) on its logo.
+            </para>
             </summary>
         </member>
         <member name="M:AcadCopilot.Plugin.Resources.PanelThemes.Create(AcadCopilot.Plugin.Resources.PanelTheme)">
-            <summary>Creates the palette for <paramref name="theme"/>.</summary>
+            <summary>Creates the classic AutoCAD-toned palette for <paramref name="theme"/> (Quick Ask windows).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Resources.PanelThemes.CreatePane(AcadCopilot.Plugin.Resources.PanelTheme)">
+            <summary>
+            Creates the side panel's palette for <paramref name="theme"/>: every key of <see cref="M:AcadCopilot.Plugin.Resources.PanelThemes.Create(AcadCopilot.Plugin.Resources.PanelTheme)"/> (so the shared
+            templates work) plus the panel's own keys: "ComposerBackground" / "ComposerBorder" (the message box card),
+            "ChipBackground" / "ChipHover" (suggestion pills), "MenuBackground" / "MenuHover" / "MenuBorder" (pop-up menus),
+            "PaneGlow" (the glow behind the message box), "BrandBrush" (the logo gradient) and "SendDisabled".
+            </summary>
         </member>
         <member name="T:AcadCopilot.Plugin.Services.ExportPicture">
             <summary>The rendered export picture.</summary>
@@ -4864,6 +4875,12 @@
         <member name="P:AcadCopilot.Plugin.ViewModels.AssistantMessageItem.IsStreaming">
             <summary>True while fragments are still arriving.</summary>
         </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.AssistantMessageItem.StartsReply">
+            <summary>
+            True for the first text of an answer (no other assistant text since the user's last message): the panel shows the
+            AI Copilot mark above it, once per answer.
+            </summary>
+        </member>
         <member name="M:AcadCopilot.Plugin.ViewModels.AssistantMessageItem.Append(System.String)">
             <summary>Appends a streamed fragment.</summary>
         </member>
@@ -5657,6 +5674,36 @@
         <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.DocumentText">
             <summary>"AutoCAD 2027 · House.dwg" or "AutoCAD 2027 · No drawing open".</summary>
         </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.ProductText">
+            <summary>"AutoCAD 2027" (the first part of <see cref="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.DocumentText"/>), under the panel's greeting.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.DrawingName">
+            <summary>
+            The chat's drawing without the "(closed)" mark ("Drawing1.dwg"), for the greeting line and the message box's context
+            pill; <see cref="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.IsDrawingClosed"/> tells the view to add the mark in red.
+            </summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.ViewModels.ChatViewModel.MaxUserNameLength">
+            <summary>Longest name kept for the greeting.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.UserName">
+            <summary>
+            The user's name for the greeting (Settings > "Your name"; persisted in panel.json and shared by every tab). Trimmed;
+            empty clears it.
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.Greeting">
+            <summary>The empty chat's greeting: "Hi Asha, what shall we draw?" or, without a name, "Hi, what shall we draw?".</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.ViewModels.ChatViewModel.GreetingFor(System.String)">
+            <summary>The greeting for <paramref name="name"/> (none: "Hi, what shall we draw?").</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.SuggestedPrompts">
+            <summary>The suggestion pills above the empty chat's message box: the first four <see cref="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.ExamplePrompts"/>.</summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.ViewModels.ChatViewModel.MaxSuggestions">
+            <summary>Most suggestion pills shown.</summary>
+        </member>
         <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.StatusesKnown">
             <summary>True once every provider's status has been checked.</summary>
         </member>
@@ -5717,6 +5764,9 @@
         </member>
         <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.SelectProviderCommand">
             <summary>Selects the provider passed as parameter.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.SelectModelCommand">
+            <summary>Selects the model passed as parameter (a <see cref="T:AcadCopilot.Core.Agents.ModelChoice"/> of <see cref="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.Models"/>; not during a turn).</summary>
         </member>
         <member name="P:AcadCopilot.Plugin.ViewModels.ChatViewModel.SignInCommand">
             <summary>Opens the sign-in terminal for the provider passed as parameter (default: selected).</summary>
@@ -5968,7 +6018,7 @@
             conversation, provider and model, task progress and Stop, bound to the drawing that was active when it was created.
             Tabs think and answer in parallel (at most <see cref="P:AcadCopilot.Core.Panel.ICopilotHub.MaxRunningSessions"/> at once); their drawing
             actions take turns in AutoCAD. Keeps what is shared in step across the tabs (sign-in states, approval mode, voice
-            settings); the Watch / Fast switch is global already. Switching tabs stops the mic of the tab left (its words stay
+            settings, the user's name of the greeting); the Watch / Fast switch is global already. Switching tabs stops the mic of the tab left (its words stay
             there). UI thread only.
             </summary>
         </member>
@@ -6283,6 +6333,12 @@
             <summary>
             Follow the AI's drawing (default on): after a run_commands call that created objects which are off screen or too
             small to see, the view zooms to them with a 10% margin (never while the user is in a command).
+            </summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.ViewModels.PanelSettings.UserName">
+            <summary>
+            The user's name for the panel's greeting ("Hi Asha, what shall we draw?"); null or empty greets without a name.
+            Stays on this PC (panel.json) and is never sent to the AI.
             </summary>
         </member>
         <member name="T:AcadCopilot.Plugin.ViewModels.SavedQuickPrompt">
@@ -6716,6 +6772,27 @@
         <member name="M:AcadCopilot.Plugin.Views.BoolToVisibilityConverter.ConvertBack(System.Object,System.Type,System.Object,System.Globalization.CultureInfo)">
             <inheritdoc />
         </member>
+        <member name="T:AcadCopilot.Plugin.Views.InverseBoolConverter">
+            <summary>
+            bool -> !bool. The pane's menu buttons use it for IsHitTestVisible while their pop-up is open, so the click that closes
+            the menu (outside it, on the button) does not open it again.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.InverseBoolConverter.Convert(System.Object,System.Type,System.Object,System.Globalization.CultureInfo)">
+            <inheritdoc />
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.InverseBoolConverter.ConvertBack(System.Object,System.Type,System.Object,System.Globalization.CultureInfo)">
+            <inheritdoc />
+        </member>
+        <member name="T:AcadCopilot.Plugin.Views.EqualityToVisibilityConverter">
+            <summary>Two bound values -> Visible when they are equal (the check mark of the chosen model in the model menu).</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.EqualityToVisibilityConverter.Convert(System.Object[],System.Type,System.Object,System.Globalization.CultureInfo)">
+            <inheritdoc />
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.EqualityToVisibilityConverter.ConvertBack(System.Object,System.Type[],System.Object,System.Globalization.CultureInfo)">
+            <inheritdoc />
+        </member>
         <member name="T:AcadCopilot.Plugin.Views.FractionToWidthConverter">
             <summary>0..1 fraction -> width of a progress bar fill, given the track width as the second binding.</summary>
         </member>
@@ -6723,6 +6800,18 @@
             <inheritdoc />
         </member>
         <member name="M:AcadCopilot.Plugin.Views.FractionToWidthConverter.ConvertBack(System.Object,System.Type[],System.Object,System.Globalization.CultureInfo)">
+            <inheritdoc />
+        </member>
+        <member name="T:AcadCopilot.Plugin.Views.PillCornerRadiusConverter">
+            <summary>
+            An element's height -> the corner radius of a pill (half the height). A Border's CornerRadius larger than half its
+            height would draw elliptical ends, so pills bind their radius to their own ActualHeight.
+            </summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.PillCornerRadiusConverter.Convert(System.Object,System.Type,System.Object,System.Globalization.CultureInfo)">
+            <inheritdoc />
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.PillCornerRadiusConverter.ConvertBack(System.Object,System.Type,System.Object,System.Globalization.CultureInfo)">
             <inheritdoc />
         </member>
         <member name="T:AcadCopilot.Plugin.Views.VisualTreeSearch">
@@ -6787,12 +6876,20 @@
         </member>
         <member name="T:AcadCopilot.Plugin.Views.CopilotPane">
             <summary>
-            The chat panel hosted in AutoCAD's dockable pane: a strip of chat tabs (<see cref="T:AcadCopilot.Plugin.ViewModels.CopilotPanelViewModel"/>) above
-            the conversation of the selected tab (<see cref="T:AcadCopilot.Plugin.ViewModels.ChatViewModel"/>, the pane's DataContext).
+            The chat panel hosted in AutoCAD's dockable pane, laid out like a browser's AI side panel: a top bar with the chat menu
+            (<see cref="T:AcadCopilot.Plugin.ViewModels.CopilotPanelViewModel"/>'s tabs), the ⋮ menu and ×; the conversation of the selected chat
+            (<see cref="T:AcadCopilot.Plugin.ViewModels.ChatViewModel"/>, the pane's DataContext) or its greeting; and the rounded message box with the + menu,
+            the AI / model pill, Watch / Fast, the mic and Send.
             </summary>
             <summary>
             CopilotPane
             </summary>
+        </member>
+        <member name="E:AcadCopilot.Plugin.Views.CopilotPane.CloseRequested">
+            <inheritdoc />
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.CopilotPane.RequestClose">
+            <summary>Asks the host to hide the palette (the pane's × button).</summary>
         </member>
         <member name="M:AcadCopilot.Plugin.Views.CopilotPane.#ctor(AcadCopilot.Core.Panel.ICopilotBackend)">
             <summary>
@@ -6805,10 +6902,13 @@
             <summary>Creates the pane with explicit options.</summary>
         </member>
         <member name="P:AcadCopilot.Plugin.Views.CopilotPane.Layout">
-            <summary>The Focus button and the drawing-area settings (shared by the tabs).</summary>
+            <summary>Focus mode and the drawing-area settings (shared by the tabs; ⋮ > Focus mode).</summary>
         </member>
-        <member name="P:AcadCopilot.Plugin.Views.CopilotPane.IsCompactHeader">
-            <summary>True while the header is the slim one-line bar (the panel is narrower than <see cref="F:AcadCopilot.Plugin.Views.CopilotPane.CompactHeaderWidth"/>).</summary>
+        <member name="P:AcadCopilot.Plugin.Views.CopilotPane.IsCompactComposer">
+            <summary>
+            True while the message box is narrower than <see cref="F:AcadCopilot.Plugin.Views.CopilotPane.CompactComposerWidth"/>: the AI pill leaves out the model and
+            Watch / Fast show their icon only, so Send / Stop always fit.
+            </summary>
         </member>
         <member name="P:AcadCopilot.Plugin.Views.CopilotPane.Backend">
             <summary>The backend the view model talks to.</summary>
@@ -6832,13 +6932,25 @@
         <member name="P:AcadCopilot.Plugin.Views.CopilotPane.Theme">
             <summary>The theme currently applied.</summary>
         </member>
+        <member name="P:AcadCopilot.Plugin.Views.CopilotPane.IsMenuOpen">
+            <summary>True while one of the pane's pop-up menus (chats, ⋮, +, AI / model) is open.</summary>
+        </member>
         <member name="M:AcadCopilot.Plugin.Views.CopilotPane.ApplyTheme(AcadCopilot.Plugin.Resources.PanelTheme)">
             <summary>Re-colors the panel (call on the UI thread, e.g. from AutoCAD's ThemeChanged event).</summary>
         </member>
-        <member name="F:AcadCopilot.Plugin.Views.CopilotPane.CompactHeaderWidth">
+        <member name="M:AcadCopilot.Plugin.Views.CopilotPane.CloseMenus">
+            <summary>Closes any open pop-up menu.</summary>
+        </member>
+        <member name="M:AcadCopilot.Plugin.Views.CopilotPane.SetUpMenu(System.Windows.Controls.Primitives.Popup,System.Windows.Controls.Primitives.ToggleButton,System.Windows.FrameworkElement,System.Boolean,System.Boolean)">
             <summary>
-            Below this panel width the header becomes one slim line (provider and model drop-downs next to the Focus, New chat
-            and Settings buttons), so the conversation gets the height.
+            A pop-up menu: placed under (or above) its button, aligned to its left (or right) edge; any button in it closes it
+            after its command ran; the keyboard moves into it when it opens and back to its button when it closes.
+            </summary>
+        </member>
+        <member name="F:AcadCopilot.Plugin.Views.CopilotPane.CompactComposerWidth">
+            <summary>
+            Below this message-box width the AI pill shows only the AI's name and Watch / Fast only their icon, so the mic and
+            Send / Stop always fit (the panel is then narrower than about 405 px).
             </summary>
         </member>
         <member name="M:AcadCopilot.Plugin.Views.CopilotPane.InitializeComponent">
@@ -6869,6 +6981,9 @@
         </member>
         <member name="M:AcadCopilot.Plugin.Views.ICopilotPaneView.ShowSession(System.String)">
             <summary>Shows the tab of chat session <paramref name="sessionId"/>.</summary>
+        </member>
+        <member name="E:AcadCopilot.Plugin.Views.ICopilotPaneView.CloseRequested">
+            <summary>The pane's own × button was pressed (the palette has no title bar): the host hides the palette.</summary>
         </member>
         <member name="T:AcadCopilot.Plugin.Views.CopilotShellFactory">
             <summary>Creates the panel's view models the same way for both panes.</summary>
@@ -7497,13 +7612,16 @@
             <summary>Host name the page is served from.</summary>
         </member>
         <member name="F:AcadCopilot.Plugin.Web.WebCopilotPane.PanelVariable">
-            <summary>Environment variable: "wpf" forces the WPF pane.</summary>
+            <summary>Environment variable: "web" uses the web pane instead of the built-in WPF pane.</summary>
         </member>
         <member name="F:AcadCopilot.Plugin.Web.WebCopilotPane.DevToolsVariable">
             <summary>Environment variable: "1" enables the WebView2 developer tools (F12).</summary>
         </member>
         <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.#ctor(AcadCopilot.Core.Panel.ICopilotBackend,AcadCopilot.Plugin.Views.CopilotPaneOptions,System.String)">
             <summary>Creates the pane; the page loads when the pane is first shown.</summary>
+        </member>
+        <member name="E:AcadCopilot.Plugin.Web.WebCopilotPane.CloseRequested">
+            <summary>The page's × button was pressed: the host hides the palette.</summary>
         </member>
         <member name="P:AcadCopilot.Plugin.Web.WebCopilotPane.Shell">
             <inheritdoc />
@@ -7519,8 +7637,9 @@
         </member>
         <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.CanUse(System.String@,System.String@)">
             <summary>
-            True when the web pane can be used: not switched off with ACADCOPILOT_PANEL=wpf, the page is next to the plug-in
-            (web\index.html) and the WebView2 runtime is installed. <paramref name="reason"/> says why not.
+            True when the web pane can be used: asked for with ACADCOPILOT_PANEL=web (the built-in WPF pane is the default
+            since 2026-12-03), the page is next to the plug-in (web\index.html) and the WebView2 runtime is installed.
+            <paramref name="reason"/> says why not.
             </summary>
         </member>
         <member name="M:AcadCopilot.Plugin.Web.WebCopilotPane.ApplyTheme(AcadCopilot.Plugin.Resources.PanelTheme)">
@@ -7553,7 +7672,7 @@
         <member name="F:AcadCopilot.Plugin.Web.WebPanelBridge.SlowInterval">
             <summary>Check interval when nothing happens.</summary>
         </member>
-        <member name="M:AcadCopilot.Plugin.Web.WebPanelBridge.#ctor(AcadCopilot.Plugin.ViewModels.CopilotPanelViewModel,AcadCopilot.Plugin.ViewModels.FocusLayoutViewModel,System.Windows.Threading.Dispatcher,AcadCopilot.Plugin.Web.IWebPanelChannel,System.Func{System.Boolean},AcadCopilot.Plugin.Web.WebPanelMedia,AcadCopilot.Plugin.QuickAsk.QuickAskOptions,System.Action{System.Uri})">
+        <member name="M:AcadCopilot.Plugin.Web.WebPanelBridge.#ctor(AcadCopilot.Plugin.ViewModels.CopilotPanelViewModel,AcadCopilot.Plugin.ViewModels.FocusLayoutViewModel,System.Windows.Threading.Dispatcher,AcadCopilot.Plugin.Web.IWebPanelChannel,System.Func{System.Boolean},AcadCopilot.Plugin.Web.WebPanelMedia,AcadCopilot.Plugin.QuickAsk.QuickAskOptions,System.Action{System.Uri},System.Action)">
             <summary>Creates the bridge (nothing is posted until the page says it is ready).</summary>
         </member>
         <member name="P:AcadCopilot.Plugin.Web.WebPanelBridge.IsReady">
@@ -7597,6 +7716,9 @@
         </member>
         <member name="P:AcadCopilot.Plugin.Web.WebPanelCommandHandler.OpenUrl">
             <summary>Opens an http(s) link in the user's browser.</summary>
+        </member>
+        <member name="P:AcadCopilot.Plugin.Web.WebPanelCommandHandler.ClosePanel">
+            <summary>Hides the palette (the page's × button: the palette has no title bar of its own).</summary>
         </member>
         <member name="M:AcadCopilot.Plugin.Web.WebPanelCommandHandler.Handle(System.Text.Json.JsonElement,System.Collections.Generic.IReadOnlyList{System.String})">
             <summary>Runs <paramref name="command"/>; <paramref name="files"/> are the paths of dropped files (attach.files).</summary>
@@ -7658,6 +7780,36 @@
         </member>
         <member name="M:AcadCopilot.Plugin.Web.WebPanelSnapshotBuilder.Build(AcadCopilot.Plugin.ViewModels.CopilotPanelViewModel,AcadCopilot.Plugin.ViewModels.FocusLayoutViewModel,System.Boolean,AcadCopilot.Plugin.QuickAsk.QuickAskOptions)">
             <summary>The snapshot of <paramref name="shell"/>.</summary>
+        </member>
+        <member name="T:XamlGeneratedNamespace.GeneratedInternalTypeHelper">
+            <summary>
+            GeneratedInternalTypeHelper
+            </summary>
+        </member>
+        <member name="M:XamlGeneratedNamespace.GeneratedInternalTypeHelper.CreateInstance(System.Type,System.Globalization.CultureInfo)">
+            <summary>
+            CreateInstance
+            </summary>
+        </member>
+        <member name="M:XamlGeneratedNamespace.GeneratedInternalTypeHelper.GetPropertyValue(System.Reflection.PropertyInfo,System.Object,System.Globalization.CultureInfo)">
+            <summary>
+            GetPropertyValue
+            </summary>
+        </member>
+        <member name="M:XamlGeneratedNamespace.GeneratedInternalTypeHelper.SetPropertyValue(System.Reflection.PropertyInfo,System.Object,System.Object,System.Globalization.CultureInfo)">
+            <summary>
+            SetPropertyValue
+            </summary>
+        </member>
+        <member name="M:XamlGeneratedNamespace.GeneratedInternalTypeHelper.CreateDelegate(System.Type,System.Object,System.String)">
+            <summary>
+            CreateDelegate
+            </summary>
+        </member>
+        <member name="M:XamlGeneratedNamespace.GeneratedInternalTypeHelper.AddEventHandler(System.Reflection.EventInfo,System.Object,System.Delegate)">
+            <summary>
+            AddEventHandler
+            </summary>
         </member>
         <member name="T:System.Text.RegularExpressions.Generated.Sizes_0">
             <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the Sizes method.</summary>

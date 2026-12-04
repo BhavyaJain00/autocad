@@ -250,6 +250,31 @@ public sealed class BoolToVisibilityConverter : IValueConverter
         value is Visibility visibility && visibility == Visibility.Visible;
 }
 
+/// <summary>
+/// bool -> !bool. The pane's menu buttons use it for IsHitTestVisible while their pop-up is open, so the click that closes
+/// the menu (outside it, on the button) does not open it again.
+/// </summary>
+public sealed class InverseBoolConverter : IValueConverter
+{
+    /// <inheritdoc />
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is not true;
+
+    /// <inheritdoc />
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is not true;
+}
+
+/// <summary>Two bound values -> Visible when they are equal (the check mark of the chosen model in the model menu).</summary>
+public sealed class EqualityToVisibilityConverter : IMultiValueConverter
+{
+    /// <inheritdoc />
+    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture) =>
+        values.Length == 2 && values[0] is not null && Equals(values[0], values[1]) ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <inheritdoc />
+    public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>0..1 fraction -> width of a progress bar fill, given the track width as the second binding.</summary>
 public sealed class FractionToWidthConverter : IMultiValueConverter
 {
@@ -267,6 +292,77 @@ public sealed class FractionToWidthConverter : IMultiValueConverter
     /// <inheritdoc />
     public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture) =>
         throw new NotSupportedException();
+}
+
+/// <summary>
+/// An element's height -> the corner radius of a pill (half the height). A Border's CornerRadius larger than half its
+/// height would draw elliptical ends, so pills bind their radius to their own ActualHeight.
+/// </summary>
+public sealed class PillCornerRadiusConverter : IValueConverter
+{
+    /// <inheritdoc />
+    public object Convert(object value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is double height && height > 0 && !double.IsNaN(height) ? new CornerRadius(height / 2) : new CornerRadius(0);
+
+    /// <inheritdoc />
+    public object ConvertBack(object value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
+/// <summary>
+/// A suggestion pill's text -> its small icon: an elevation, a dimension, a look at the drawing (questions, checks and
+/// reviews) or a floor plan; anything else gets <see cref="Other"/>. The geometries are set in XAML, so the pills keep the
+/// pane's icon set whatever order the suggestions come in.
+/// </summary>
+public sealed class SuggestionIconConverter : IValueConverter
+{
+    /// <summary>Drawing a plan or a layout.</summary>
+    public Geometry? Plan { get; set; }
+
+    /// <summary>Elevations and sections.</summary>
+    public Geometry? Elevation { get; set; }
+
+    /// <summary>Dimensioning.</summary>
+    public Geometry? Dimension { get; set; }
+
+    /// <summary>Questions about the drawing, checks and reviews.</summary>
+    public Geometry? Look { get; set; }
+
+    /// <summary>Anything else.</summary>
+    public Geometry? Other { get; set; }
+
+    /// <inheritdoc />
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => Pick(value as string);
+
+    /// <inheritdoc />
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+
+    /// <summary>The icon for <paramref name="prompt"/>.</summary>
+    public Geometry? Pick(string? prompt)
+    {
+        var text = (prompt ?? string.Empty).Trim();
+        if (Has(text, "elevation") || Has(text, "section"))
+        {
+            return Elevation;
+        }
+
+        if (Has(text, "dimension"))
+        {
+            return Dimension;
+        }
+
+        if (text.EndsWith('?') || StartsWith(text, "what") || StartsWith(text, "check") || StartsWith(text, "review") || Has(text, "is in this"))
+        {
+            return Look;
+        }
+
+        return Has(text, "plan") || Has(text, "layout") || Has(text, "floor") ? Plan : Other;
+    }
+
+    private static bool Has(string text, string word) => text.Contains(word, StringComparison.OrdinalIgnoreCase);
+
+    private static bool StartsWith(string text, string word) => text.StartsWith(word, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Helpers for <see cref="ItemsControl"/> scrolling in the conversation.</summary>

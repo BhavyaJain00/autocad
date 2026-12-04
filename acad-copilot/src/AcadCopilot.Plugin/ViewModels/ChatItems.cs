@@ -73,6 +73,12 @@ public sealed class AssistantMessageItem : ChatItem
         set => Set(ref _isStreaming, value);
     }
 
+    /// <summary>
+    /// True for the first text of an answer (no other assistant text since the user's last message): the panel shows the
+    /// AI Copilot mark above it, once per answer.
+    /// </summary>
+    public bool StartsReply { get; init; }
+
     /// <summary>Appends a streamed fragment.</summary>
     public void Append(string fragment)
     {

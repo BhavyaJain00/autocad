@@ -13,7 +13,7 @@ namespace AcadCopilot.Plugin.ViewModels;
 /// conversation, provider and model, task progress and Stop, bound to the drawing that was active when it was created.
 /// Tabs think and answer in parallel (at most <see cref="ICopilotHub.MaxRunningSessions"/> at once); their drawing
 /// actions take turns in AutoCAD. Keeps what is shared in step across the tabs (sign-in states, approval mode, voice
-/// settings); the Watch / Fast switch is global already. Switching tabs stops the mic of the tab left (its words stay
+/// settings, the user's name of the greeting); the Watch / Fast switch is global already. Switching tabs stops the mic of the tab left (its words stay
 /// there). UI thread only.
 /// </summary>
 public sealed class CopilotPanelViewModel : ObservableObject, IDisposable
@@ -352,6 +352,7 @@ public sealed class CopilotPanelViewModel : ObservableObject, IDisposable
             to.ApprovalMode = from.ApprovalMode;
             to.VoiceAutoSend = from.VoiceAutoSend;
             to.SelectedVoiceLanguage = from.SelectedVoiceLanguage;
+            to.UserName = from.UserName;
         }
         finally
         {
@@ -411,7 +412,7 @@ public sealed class CopilotPanelViewModel : ObservableObject, IDisposable
                 }
 
                 break;
-            case nameof(ChatViewModel.VoiceAutoSend) or nameof(ChatViewModel.SelectedVoiceLanguage) when !_syncing:
+            case nameof(ChatViewModel.VoiceAutoSend) or nameof(ChatViewModel.SelectedVoiceLanguage) or nameof(ChatViewModel.UserName) when !_syncing:
                 _syncing = true;
                 try
                 {
@@ -419,6 +420,7 @@ public sealed class CopilotPanelViewModel : ObservableObject, IDisposable
                     {
                         tab.VoiceAutoSend = changed.VoiceAutoSend;
                         tab.SelectedVoiceLanguage = changed.SelectedVoiceLanguage;
+                        tab.UserName = changed.UserName;
                     }
                 }
                 finally

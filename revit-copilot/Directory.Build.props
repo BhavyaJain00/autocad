@@ -1,0 +1,33 @@
+<Project>
+  <!--
+    Shared settings for every project in RevitCopilot.sln.
+    The Revit add-in (RevitCopilot.Plugin) does not treat warnings as errors because the
+    Revit API surface produces obsolete/platform warnings we cannot always fix; every other
+    project (pure libraries, the MCP bridge, tests) does.
+  -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <Company>RevitCopilot</Company>
+    <Product>AI Copilot for Revit 2027</Product>
+    <Version>0.1.0</Version>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Where Revit 2027 is installed. Override with -p:RevitInstallDir=... if it lives elsewhere. -->
+    <RevitInstallDir Condition="'$(RevitInstallDir)' == ''">C:\Program Files\Autodesk\Revit 2027\</RevitInstallDir>
+    <!-- Autodesk assemblies may reference newer framework assemblies than net10.0 ships: harmless, Revit resolves them. -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <!-- The plug-in's WPF markup pass builds a temporary RevitCopilot.Plugin_<random>_wpftmp project: same rules. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'RevitCopilot.Plugin' and !$(MSBuildProjectName.StartsWith('RevitCopilot.Plugin_'))">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- XML docs for non-test projects. Missing-doc warnings (CS1591) stay warnings, never errors. -->
+  <PropertyGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests'))">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);CS1591</WarningsNotAsErrors>
+  </PropertyGroup>
+</Project>

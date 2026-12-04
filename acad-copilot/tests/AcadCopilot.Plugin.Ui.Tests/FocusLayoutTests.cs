@@ -334,7 +334,7 @@ public sealed class FocusLayoutTests : IDisposable
     [Theory]
     [InlineData(PanelTheme.Light)]
     [InlineData(PanelTheme.Dark)]
-    public void Renders_the_focus_button_the_slim_header_and_the_drawing_area_settings(PanelTheme theme) => Sta.Run(async () =>
+    public void Renders_focus_mode_the_compact_message_box_and_the_drawing_area_settings(PanelTheme theme) => Sta.Run(async () =>
     {
         var host = new FakeFocusHost();
         var pane = new CopilotPane(FakeBackend.Create(), new CopilotPaneOptions
@@ -351,28 +351,36 @@ public sealed class FocusLayoutTests : IDisposable
         await Sta.Settle();
 
         Save(pane, "21-focus-off", theme, Width, 520);
-        Assert.False(pane.IsCompactHeader);
+        Assert.False(pane.IsCompactComposer);
+
+        // Focus mode lives in the ⋮ menu (shown only inside AutoCAD), with a check mark while it is on.
         Assert.Equal(System.Windows.Visibility.Visible, pane.FocusButton.Visibility);
+        Assert.True(pane.FocusButton.Command.CanExecute(null));
 
         pane.Layout.ToggleFocusCommand.Execute(null);
         await Sta.Settle();
         Save(pane, "21-focus-on", theme, Width, 520);
+        SaveMenu(pane, pane.MoreMenu, "21-focus-on-more-menu", theme);
 
-        // Narrower than 420 px: one slim line; the conversation gets the height.
-        Save(pane, "21-slim-header-narrow", theme, 400, 520);
-        Assert.True(pane.IsCompactHeader);
-        Assert.Equal(System.Windows.Visibility.Visible, pane.CompactProviderBar.Visibility);
-        Assert.Equal(System.Windows.Visibility.Collapsed, pane.ProviderSegment.Visibility);
+        // Narrower than about 405 px: the message box keeps Send in view (the AI pill without the model, Watch as an icon).
+        Save(pane, "21-compact-composer-narrow", theme, 400, 520);
+        Assert.True(pane.IsCompactComposer);
+        Assert.Equal(System.Windows.Visibility.Collapsed, pane.WatchLabel.Visibility);
+        Assert.Equal(System.Windows.Visibility.Collapsed, pane.ModelPillModel.Visibility);
+        Assert.Equal(System.Windows.Visibility.Visible, pane.ModelPill.Visibility);
+        Assert.Equal(System.Windows.Visibility.Visible, pane.SendButton.Visibility);
 
-        // A provider that needs signing in shows "Sign in" in the slim bar too.
+        // A provider that needs signing in: the greeting offers "Sign in", also on a narrow panel.
         pane.ViewModel.SelectedProvider = pane.ViewModel.Providers.First(p => p.Id == ProviderId.Codex);
         await Sta.Settle();
-        Save(pane, "21-slim-header-sign-in-narrow", theme, 340, 520);
+        Save(pane, "21-sign-in-narrow", theme, 340, 520);
+        Assert.Equal(System.Windows.Visibility.Visible, pane.SignInHint.Visibility);
 
-        // Back to the full header when widened again.
+        // The labels come back when widened again.
         Save(pane, "21-focus-on-wide-again", theme, Width, 300);
-        Assert.False(pane.IsCompactHeader);
-        Assert.Equal(System.Windows.Visibility.Visible, pane.ProviderSegment.Visibility);
+        Assert.False(pane.IsCompactComposer);
+        Assert.Equal(System.Windows.Visibility.Visible, pane.WatchLabel.Visibility);
+        Assert.Equal(System.Windows.Visibility.Visible, pane.ModelPillModel.Visibility);
 
         pane.ViewModel.IsSettingsOpen = true;
         await Sta.Settle();
@@ -387,6 +395,13 @@ public sealed class FocusLayoutTests : IDisposable
     private static void Save(CopilotPane pane, string name, PanelTheme theme, double width, double height)
     {
         var path = Snapshot.Render(pane, width, height, $"{name}-{theme.ToString().ToLowerInvariant()}");
+        Assert.True(new FileInfo(path).Length > 1000, "PNG was not written: " + path);
+    }
+
+    private static void SaveMenu(CopilotPane pane, System.Windows.FrameworkElement menu, string name, PanelTheme theme)
+    {
+        var background = (System.Windows.Media.Brush)pane.FindResource("PanelBackground");
+        var path = Snapshot.RenderContent(menu, 340, background, $"{name}-{theme.ToString().ToLowerInvariant()}");
         Assert.True(new FileInfo(path).Length > 1000, "PNG was not written: " + path);
     }
 

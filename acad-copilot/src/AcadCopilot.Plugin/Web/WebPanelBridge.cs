@@ -52,7 +52,8 @@ public sealed class WebPanelBridge : IDisposable
         Func<bool> isDark,
         WebPanelMedia media,
         QuickAskOptions? quickAsk = null,
-        Action<Uri>? openUrl = null)
+        Action<Uri>? openUrl = null,
+        Action? closePanel = null)
     {
         _shell = shell ?? throw new ArgumentNullException(nameof(shell));
         _layout = layout;
@@ -65,6 +66,7 @@ public sealed class WebPanelBridge : IDisposable
         {
             Toast = PostToast,
             OpenUrl = openUrl,
+            ClosePanel = closePanel,
         };
         _timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = SlowInterval };
         _timer.Tick += (_, _) => Tick();

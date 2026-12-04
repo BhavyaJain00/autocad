@@ -21,6 +21,9 @@ public sealed class WebPanelCommandHandler(
     /// <summary>Opens an http(s) link in the user's browser.</summary>
     public Action<Uri>? OpenUrl { get; init; }
 
+    /// <summary>Hides the palette (the page's × button: the palette has no title bar of its own).</summary>
+    public Action? ClosePanel { get; init; }
+
     private ChatViewModel Tab => shell.SelectedTab;
 
     /// <summary>Runs <paramref name="command"/>; <paramref name="files"/> are the paths of dropped files (attach.files).</summary>
@@ -173,6 +176,15 @@ public sealed class WebPanelCommandHandler(
                 }
 
                 return false;
+
+            case "panel.close":
+                if (ClosePanel is null)
+                {
+                    return false;
+                }
+
+                ClosePanel();
+                return true;
 
             default:
                 CopilotLog.Warn($"Web panel: unknown command '{name}'.");

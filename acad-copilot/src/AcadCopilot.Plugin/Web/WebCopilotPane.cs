@@ -25,7 +25,7 @@ public sealed class WebCopilotPane : UserControl, ICopilotPaneView, IWebPanelCha
     /// <summary>Host name the page is served from.</summary>
     public const string PanelHost = "acadcopilot.panel";
 
-    /// <summary>Environment variable: "wpf" forces the WPF pane.</summary>
+    /// <summary>Environment variable: "web" uses the web pane instead of the built-in WPF pane.</summary>
     public const string PanelVariable = "ACADCOPILOT_PANEL";
 
     /// <summary>Environment variable: "1" enables the WebView2 developer tools (F12).</summary>
@@ -82,7 +82,8 @@ public sealed class WebCopilotPane : UserControl, ICopilotPaneView, IWebPanelCha
             () => Theme == PanelTheme.Dark,
             _media,
             SafeQuickAsk(),
-            OpenExternal);
+            OpenExternal,
+            () => CloseRequested?.Invoke(this, EventArgs.Empty));
 
         if (options.Theme is null)
         {
@@ -93,6 +94,9 @@ public sealed class WebCopilotPane : UserControl, ICopilotPaneView, IWebPanelCha
         Loaded += OnLoaded;
         Unloaded += (_, _) => _themeTimer?.Stop();
     }
+
+    /// <summary>The page's × button was pressed: the host hides the palette.</summary>
+    public event EventHandler? CloseRequested;
 
     /// <inheritdoc />
     public CopilotPanelViewModel Shell { get; }
@@ -107,16 +111,17 @@ public sealed class WebCopilotPane : UserControl, ICopilotPaneView, IWebPanelCha
     public PanelTheme Theme { get; private set; }
 
     /// <summary>
-    /// True when the web pane can be used: not switched off with ACADCOPILOT_PANEL=wpf, the page is next to the plug-in
-    /// (web\index.html) and the WebView2 runtime is installed. <paramref name="reason"/> says why not.
+    /// True when the web pane can be used: asked for with ACADCOPILOT_PANEL=web (the built-in WPF pane is the default
+    /// since 2026-12-03), the page is next to the plug-in (web\index.html) and the WebView2 runtime is installed.
+    /// <paramref name="reason"/> says why not.
     /// </summary>
     public static bool CanUse(out string webRoot, out string? reason)
     {
         var pluginDir = Path.GetDirectoryName(typeof(WebCopilotPane).Assembly.Location) ?? AppContext.BaseDirectory;
         webRoot = Path.Combine(pluginDir, "web");
-        if (string.Equals(Environment.GetEnvironmentVariable(PanelVariable), "wpf", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(Environment.GetEnvironmentVariable(PanelVariable), "web", StringComparison.OrdinalIgnoreCase))
         {
-            reason = $"{PanelVariable}=wpf";
+            reason = $"the built-in panel is the default; set {PanelVariable}=web for the web panel";
             return false;
         }
 

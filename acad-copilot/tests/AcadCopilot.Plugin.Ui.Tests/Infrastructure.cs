@@ -3,6 +3,8 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -10,6 +12,7 @@ using AcadCopilot.Core;
 using AcadCopilot.Core.Agents;
 using AcadCopilot.Core.Interaction;
 using AcadCopilot.Core.Panel;
+using AcadCopilot.Plugin.Views;
 
 // The drafting pace (DraftingPace.Watch) and AppPaths' home folder are process-wide: run the tests one at a time.
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -178,6 +181,96 @@ internal static class Snapshot
 
     public static string Render(FrameworkElement element, double width, double height, string name, double scale = 1.5)
     {
+        LayOut(element, width, height);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(element);
+        return Save(bitmap, name);
+    }
+
+    /// <summary>
+    /// Renders the content of a pop-up menu of the pane (a Popup's child) without opening the popup: a popup is its own
+    /// window, so tests never open one. The element is laid out at its natural height, up to <paramref name="width"/> wide,
+    /// and drawn onto <paramref name="background"/> (the panel's color, so the shadow reads as on screen).
+    /// </summary>
+    public static string RenderContent(FrameworkElement element, double width, Brush background, string name, double scale = 1.5)
+    {
+        Size size = default;
+        for (var i = 0; i < 4; i++)
+        {
+            element.Measure(new Size(width, double.PositiveInfinity));
+            size = new Size(Math.Min(width, Math.Ceiling(element.DesiredSize.Width)), Math.Ceiling(element.DesiredSize.Height));
+            element.Arrange(new Rect(size));
+            element.UpdateLayout();
+            Sta.DoEvents();
+        }
+
+        Assert.True(size.Width > 0 && size.Height > 0, "Nothing to render: " + name);
+        var content = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        content.Render(element);
+        var visual = new DrawingVisual();
+        using (var context = visual.RenderOpen())
+        {
+            context.DrawRectangle(background, null, new Rect(size));
+            context.DrawImage(content, new Rect(size));
+        }
+
+        var bitmap = new RenderTargetBitmap(content.PixelWidth, content.PixelHeight, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        return Save(bitmap, name);
+    }
+
+    /// <summary>
+    /// Renders <paramref name="pane"/> with one of its pop-up menus open, the way it looks on screen, without opening a
+    /// popup window: the menu's button is shown pressed (its link to the popup is cut first, so nothing opens) and the menu
+    /// card is drawn over the pane where the popup would place it (<see cref="CopilotPane.GetMenuOrigin"/>), kept inside
+    /// the panel. Returns the PNG path and the menu's bounds in the pane.
+    /// </summary>
+    public static (string Path, Rect Menu) RenderWithMenu(CopilotPane pane, double width, double height, ToggleButton toggle, Popup popup, string name, double scale = 1.5)
+    {
+        Assert.False(popup.IsOpen);
+        BindingOperations.ClearBinding(popup, Popup.IsOpenProperty);
+        toggle.IsChecked = true;
+        LayOut(pane, width, height);
+
+        var menu = (FrameworkElement)popup.Child;
+        var origin = pane.GetMenuOrigin(popup);
+        Size size = default;
+        for (var i = 0; i < 3; i++)
+        {
+            menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            size = new Size(Math.Ceiling(menu.DesiredSize.Width), Math.Ceiling(menu.DesiredSize.Height));
+            menu.Arrange(new Rect(size));
+            menu.UpdateLayout();
+            Sta.DoEvents();
+        }
+
+        // Windows keeps a popup on screen; here the card (not its shadow margin) stays inside the panel.
+        var margin = menu.Margin;
+        var x = Math.Max(-margin.Left, Math.Min(origin.X, width - size.Width + margin.Right));
+        var y = Math.Max(-margin.Top, Math.Min(origin.Y, height - size.Height + margin.Bottom));
+        var bounds = new Rect(x, y, size.Width, size.Height);
+
+        var panel = new RenderTargetBitmap((int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        panel.Render(pane);
+        var card = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        card.Render(menu);
+        var visual = new DrawingVisual();
+        using (var context = visual.RenderOpen())
+        {
+            context.DrawImage(panel, new Rect(0, 0, width, height));
+            context.PushClip(new RectangleGeometry(new Rect(0, 0, width, height)));
+            context.DrawImage(card, bounds);
+            context.Pop();
+        }
+
+        var bitmap = new RenderTargetBitmap(panel.PixelWidth, panel.PixelHeight, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        toggle.IsChecked = false;
+        return (Save(bitmap, name), bounds);
+    }
+
+    private static void LayOut(FrameworkElement element, double width, double height)
+    {
         element.Width = width;
         element.Height = height;
         for (var i = 0; i < 4; i++)
@@ -187,9 +280,10 @@ internal static class Snapshot
             element.UpdateLayout();
             Sta.DoEvents();
         }
+    }
 
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-        bitmap.Render(element);
+    private static string Save(BitmapSource bitmap, string name)
+    {
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         var path = Path.Combine(ArtifactsDirectory, name + ".png");

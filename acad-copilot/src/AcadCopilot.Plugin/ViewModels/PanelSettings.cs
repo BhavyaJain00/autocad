@@ -45,6 +45,12 @@ public sealed record PanelSettings
     /// small to see, the view zooms to them with a 10% margin (never while the user is in a command).
     /// </summary>
     public bool FollowAiDrawing { get; init; } = true;
+
+    /// <summary>
+    /// The user's name for the panel's greeting ("Hi Asha, what shall we draw?"); null or empty greets without a name.
+    /// Stays on this PC (panel.json) and is never sent to the AI.
+    /// </summary>
+    public string? UserName { get; init; }
 }
 
 /// <summary>One quick prompt the user saved.</summary>

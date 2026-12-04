@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using AcadCopilot.Plugin.Resources;
@@ -67,20 +68,25 @@ public sealed record CopilotPaneOptions
 }
 
 /// <summary>
-/// The chat panel hosted in AutoCAD's dockable pane: a strip of chat tabs (<see cref="CopilotPanelViewModel"/>) above
-/// the conversation of the selected tab (<see cref="ChatViewModel"/>, the pane's DataContext).
+/// The chat panel hosted in AutoCAD's dockable pane, laid out like a browser's AI side panel: a top bar with the chat menu
+/// (<see cref="CopilotPanelViewModel"/>'s tabs), the ⋮ menu and ×; the conversation of the selected chat
+/// (<see cref="ChatViewModel"/>, the pane's DataContext) or its greeting; and the rounded message box with the + menu,
+/// the AI / model pill, Watch / Fast, the mic and Send.
 /// </summary>
 public partial class CopilotPane : UserControl, ICopilotPaneView
 {
     private static readonly TimeSpan StatusRefreshAge = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ThemePollInterval = TimeSpan.FromSeconds(2);
 
-    // The settings section takes at most this part of the pane's height (it scrolls beyond), never less than the minimum.
-    private const double SettingsMaxFraction = 0.55;
-    private const double SettingsMinHeight = 180;
+    /// <inheritdoc />
+    public event EventHandler? CloseRequested;
+
+    /// <summary>Asks the host to hide the palette (the pane's × button).</summary>
+    protected void RequestClose() => CloseRequested?.Invoke(this, EventArgs.Empty);
 
     private readonly CopilotPaneOptions _options;
     private readonly DispatcherTimer? _themeTimer;
+    private readonly MenuParts[] _menus;
     private bool _stickToBottom = true;
     private ChatViewModel? _shownTab;
 
@@ -115,7 +121,23 @@ public partial class CopilotPane : UserControl, ICopilotPaneView
         Layout = created.Layout;
         Shell.SelectedTabChanged += (_, _) => ShowSelectedTab();
         TabStrip.DataContext = Shell;
+        ShellStrips.DataContext = Shell;
         ShowSelectedTab();
+
+        // The top bar's menus open downwards, the message box's upwards.
+        _menus =
+        [
+            new(ChatMenuButton, ChatMenuPopup, ChatMenu, Below: true, AlignRight: false),
+            new(MoreButton, MorePopup, MoreMenu, Below: true, AlignRight: true),
+            new(PlusButton, PlusPopup, PlusMenu, Below: false, AlignRight: false),
+            new(ModelPill, ModelPopup, ModelMenu, Below: false, AlignRight: true),
+        ];
+        foreach (var menu in _menus)
+        {
+            SetUpMenu(menu);
+        }
+
+        CloseButton.Click += (_, _) => RequestClose();
 
         Composer.PreviewKeyDown += OnComposerPreviewKeyDown;
         Composer.SelectionChanged += (_, _) => ViewModel.ComposerCaret = Composer.CaretIndex;
@@ -125,19 +147,21 @@ public partial class CopilotPane : UserControl, ICopilotPaneView
         ComposerFrame.DragOver += OnComposerDragOver;
         ComposerFrame.Drop += OnComposerDrop;
         Loaded += OnLoaded;
-        Unloaded += (_, _) => _themeTimer?.Stop();
-        SizeChanged += (_, e) =>
+        Unloaded += (_, _) =>
         {
-            SettingsScroll.MaxHeight = Math.Max(SettingsMinHeight, e.NewSize.Height * SettingsMaxFraction);
-            ApplyCompactHeader(e.NewSize.Width);
+            _themeTimer?.Stop();
+            CloseMenus();
         };
     }
 
-    /// <summary>The Focus button and the drawing-area settings (shared by the tabs).</summary>
+    /// <summary>Focus mode and the drawing-area settings (shared by the tabs; ⋮ > Focus mode).</summary>
     public FocusLayoutViewModel Layout { get; }
 
-    /// <summary>True while the header is the slim one-line bar (the panel is narrower than <see cref="CompactHeaderWidth"/>).</summary>
-    public bool IsCompactHeader { get; private set; }
+    /// <summary>
+    /// True while the message box is narrower than <see cref="CompactComposerWidth"/>: the AI pill leaves out the model and
+    /// Watch / Fast show their icon only, so Send / Stop always fit.
+    /// </summary>
+    public bool IsCompactComposer { get; private set; }
 
     /// <summary>The backend the view model talks to.</summary>
     public ICopilotBackend Backend { get; }
@@ -161,11 +185,14 @@ public partial class CopilotPane : UserControl, ICopilotPaneView
     /// <summary>The theme currently applied.</summary>
     public PanelTheme Theme { get; private set; }
 
+    /// <summary>True while one of the pane's pop-up menus (chats, ⋮, +, AI / model) is open.</summary>
+    public bool IsMenuOpen => _menus.Any(menu => menu.Popup.IsOpen);
+
     /// <summary>Re-colors the panel (call on the UI thread, e.g. from AutoCAD's ThemeChanged event).</summary>
     public void ApplyTheme(PanelTheme theme)
     {
         var dictionaries = Resources.MergedDictionaries;
-        var palette = PanelThemes.Create(theme);
+        var palette = PanelThemes.CreatePane(theme);
         if (dictionaries.Count > 0)
         {
             dictionaries[0] = palette;
@@ -176,6 +203,30 @@ public partial class CopilotPane : UserControl, ICopilotPaneView
         }
 
         Theme = theme;
+    }
+
+    /// <summary>Closes any open pop-up menu.</summary>
+    public void CloseMenus()
+    {
+        foreach (var menu in _menus)
+        {
+            menu.Toggle.IsChecked = false;
+        }
+    }
+
+    /// <summary>
+    /// Where the pop-up menu of <paramref name="popup"/> opens, in this pane's coordinates: the top-left corner of the popup
+    /// (the menu card's shadow margin included) at its preferred place, before Windows keeps it on screen. Lays the menu out
+    /// at its natural size. Off-screen renders use it to draw an open menu over the pane without opening a popup window.
+    /// </summary>
+    internal Point GetMenuOrigin(Popup popup)
+    {
+        var parts = _menus.Single(menu => ReferenceEquals(menu.Popup, popup));
+        parts.Menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var (under, over) = MenuOffsets(parts.Menu.DesiredSize, parts.Toggle.RenderSize, parts.Menu.Margin, parts.AlignRight, scale: 1);
+        var offset = parts.Below ? under : over;
+        var corner = parts.Toggle.TranslatePoint(default, this);
+        return new Point(corner.X + offset.X, corner.Y + offset.Y);
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -223,6 +274,50 @@ public partial class CopilotPane : UserControl, ICopilotPaneView
         }
     }
 
+    /// <summary>
+    /// A pop-up menu: placed under (or above) its button, aligned to its left (or right) edge; any button in it closes it
+    /// after its command ran; the keyboard moves into it when it opens and back to its button when it closes.
+    /// </summary>
+    private void SetUpMenu(MenuParts parts)
+    {
+        var (toggle, popup, menu, below, alignRight) = parts;
+        popup.CustomPopupPlacementCallback = (popupSize, targetSize, _) => PlaceMenu(toggle, menu, popupSize, targetSize, below, alignRight);
+        menu.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, _) =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => toggle.IsChecked = false))));
+        popup.Opened += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            menu.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))));
+        popup.Closed += (_, _) =>
+        {
+            if (menu.IsKeyboardFocusWithin)
+            {
+                toggle.Focus();
+            }
+        };
+    }
+
+    private static CustomPopupPlacement[] PlaceMenu(FrameworkElement target, FrameworkElement menu, Size popupSize, Size targetSize, bool below, bool alignRight)
+    {
+        // Sizes come in the popup's own units (device pixels on a scaled screen): scale the card's shadow margin to match.
+        var scale = target.ActualWidth > 0 ? targetSize.Width / target.ActualWidth : 1;
+        var (under, over) = MenuOffsets(popupSize, targetSize, menu.Margin, alignRight, scale);
+        return below
+            ? [new CustomPopupPlacement(under, PopupPrimaryAxis.Horizontal), new CustomPopupPlacement(over, PopupPrimaryAxis.Horizontal)]
+            : [new CustomPopupPlacement(over, PopupPrimaryAxis.Horizontal), new CustomPopupPlacement(under, PopupPrimaryAxis.Horizontal)];
+    }
+
+    // The two places of a menu card, as offsets from its button's top-left corner to the popup's: just under the button or
+    // just over it, the card's edge on the button's left (or right) edge, its shadow margin hanging outside.
+    private static (Point Under, Point Over) MenuOffsets(Size popupSize, Size targetSize, Thickness margin, bool alignRight, double scale)
+    {
+        var x = alignRight ? targetSize.Width - popupSize.Width + (margin.Right * scale) : -margin.Left * scale;
+        var under = new Point(x, targetSize.Height - ((margin.Top - 4) * scale));
+        var over = new Point(x, -popupSize.Height + ((margin.Bottom - 6) * scale));
+        return (under, over);
+    }
+
+    /// <summary>A pop-up menu of the pane: its button, its popup, the card inside and where it opens.</summary>
+    private readonly record struct MenuParts(ToggleButton Toggle, Popup Popup, FrameworkElement Menu, bool Below, bool AlignRight);
+
     private void OnComposerPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter && e.Key != Key.Return)
@@ -250,6 +345,15 @@ public partial class CopilotPane : UserControl, ICopilotPaneView
 
     private void OnPanePreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _menus.FirstOrDefault(menu => menu.Popup.IsOpen) is { Toggle: { } open })
+        {
+            // Esc closes an open menu first and leaves the keyboard on its button.
+            e.Handled = true;
+            open.IsChecked = false;
+            open.Focus();
+            return;
+        }
+
         var voice = ViewModel.Voice;
         if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.Control && voice is not null)
         {
@@ -283,6 +387,14 @@ public partial class CopilotPane : UserControl, ICopilotPaneView
             return;
         }
 
+        if (e.Key == Key.Escape && ViewModel.IsSettingsOpen && !VoiceLanguageCombo.IsDropDownOpen)
+        {
+            // Esc on the settings page goes back to the chat.
+            e.Handled = true;
+            ViewModel.ToggleSettingsCommand.Execute(null);
+            return;
+        }
+
         if (e.Key == Key.Escape && ViewModel.IsBusy)
         {
             e.Handled = true;
@@ -312,44 +424,29 @@ public partial class CopilotPane : UserControl, ICopilotPaneView
     }
 
     /// <summary>
-    /// Below this panel width the header becomes one slim line (provider and model drop-downs next to the Focus, New chat
-    /// and Settings buttons), so the conversation gets the height.
+    /// Below this message-box width the AI pill shows only the AI's name and Watch / Fast only their icon, so the mic and
+    /// Send / Stop always fit (the panel is then narrower than about 405 px).
     /// </summary>
-    public const double CompactHeaderWidth = 420;
-
-    private void ApplyCompactHeader(double width)
-    {
-        var compact = width > 0 && width < CompactHeaderWidth;
-        if (compact == IsCompactHeader && HeaderLogo.Visibility == (compact ? Visibility.Collapsed : Visibility.Visible))
-        {
-            return;
-        }
-
-        IsCompactHeader = compact;
-        var full = compact ? Visibility.Collapsed : Visibility.Visible;
-        HeaderLogo.Visibility = full;
-        HeaderTitle.Visibility = full;
-        ProviderSegment.Visibility = full;
-        ProviderStatusRow.Visibility = full;
-        CompactProviderBar.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-        HeaderTitleRow.Margin = compact ? new Thickness(-4, -3, 0, -3) : new Thickness(0);
-    }
-
-    // Below this width the composer's buttons show icons only (Point, Watch, Fast), so Send / Stop always fit.
-    private const double CompactComposerWidth = 400;
+    public const double CompactComposerWidth = 380;
 
     private void ApplyCompactComposer(double width)
     {
-        var labels = width > 0 && width < CompactComposerWidth ? Visibility.Collapsed : Visibility.Visible;
-        PointLabel.Visibility = labels;
-        WebLabel.Visibility = labels;
-
-        // Icon only: centre the icon in the button (the labelled padding leaves room for the text on the right).
-        var padding = labels == Visibility.Visible ? new Thickness(5, 0, 7, 0) : new Thickness(6, 0, 6, 0);
-        PointButton.Padding = padding;
-        WebButton.Padding = padding;
+        var compact = width > 0 && width < CompactComposerWidth;
+        IsCompactComposer = compact;
+        var labels = compact ? Visibility.Collapsed : Visibility.Visible;
         WatchLabel.Visibility = labels;
         FastLabel.Visibility = labels;
+        ModelPillModel.Visibility = labels;
+
+        // A tighter AI pill leaves its name room next to the buttons of a working chat (queue, Stop).
+        ModelPill.Padding = compact ? new Thickness(9, 0, 7, 0) : new Thickness(11, 0, 9, 0);
+
+        // Icon only: a round 34 px button (the labelled padding leaves room for the text on the right).
+        foreach (var pill in new[] { WatchPill, FastPill })
+        {
+            pill.Width = compact ? 34 : double.NaN;
+            pill.Padding = compact ? new Thickness(0) : new Thickness(9, 0, 11, 0);
+        }
     }
 
     // Queue rows can be dragged to a new place (the grip on the left); up / down buttons do the same from the keyboard.

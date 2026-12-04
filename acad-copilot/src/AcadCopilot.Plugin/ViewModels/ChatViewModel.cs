@@ -65,6 +65,8 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
     private string? _notice;
     private bool _noticeIsError;
     private string _documentText = string.Empty;
+    private string _productText = string.Empty;
+    private string _drawingName = string.Empty;
     private bool _paceChanged;
     private bool _disposed;
     private DispatcherTimer? _activityTimer;
@@ -84,6 +86,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
     private RelayCommand? _openKnowledgeFolder;
     private RelayCommand? _openExportFolder;
     private RelayCommand? _learnStyle;
+    private RelayCommand? _selectModel;
 
     /// <summary>Creates the view model and attaches it to <paramref name="backend"/> as the panel UI.</summary>
     /// <param name="backend">The copilot backend.</param>
@@ -554,6 +557,66 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         private set => Set(ref _documentText, value);
     }
 
+    /// <summary>"AutoCAD 2027" (the first part of <see cref="DocumentText"/>), under the panel's greeting.</summary>
+    public string ProductText
+    {
+        get => _productText;
+        private set => Set(ref _productText, value);
+    }
+
+    /// <summary>
+    /// The chat's drawing without the "(closed)" mark ("Drawing1.dwg"), for the greeting line and the message box's context
+    /// pill; <see cref="IsDrawingClosed"/> tells the view to add the mark in red.
+    /// </summary>
+    public string DrawingName
+    {
+        get => _drawingName;
+        private set => Set(ref _drawingName, value);
+    }
+
+    /// <summary>Longest name kept for the greeting.</summary>
+    public const int MaxUserNameLength = 40;
+
+    /// <summary>
+    /// The user's name for the greeting (Settings > "Your name"; persisted in panel.json and shared by every tab). Trimmed;
+    /// empty clears it.
+    /// </summary>
+    public string UserName
+    {
+        get => _settings.UserName ?? string.Empty;
+        set
+        {
+            var name = CleanUserName(value);
+            if (!string.Equals(_settings.UserName ?? string.Empty, name, StringComparison.Ordinal))
+            {
+                UpdateSettings(settings => settings with { UserName = name.Length == 0 ? null : name });
+                OnPropertiesChanged(nameof(UserName), nameof(Greeting));
+            }
+        }
+    }
+
+    /// <summary>The empty chat's greeting: "Hi Asha, what shall we draw?" or, without a name, "Hi, what shall we draw?".</summary>
+    public string Greeting => GreetingFor(UserName);
+
+    /// <summary>The greeting for <paramref name="name"/> (none: "Hi, what shall we draw?").</summary>
+    public static string GreetingFor(string? name)
+    {
+        var clean = CleanUserName(name);
+        return clean.Length == 0 ? "Hi, what shall we draw?" : $"Hi {clean}, what shall we draw?";
+    }
+
+    private static string CleanUserName(string? name)
+    {
+        var clean = string.Join(' ', (name ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return clean.Length <= MaxUserNameLength ? clean : clean[..MaxUserNameLength].TrimEnd();
+    }
+
+    /// <summary>The suggestion pills above the empty chat's message box: the first four <see cref="ExamplePrompts"/>.</summary>
+    public IReadOnlyList<string> SuggestedPrompts => [.. ExamplePrompts.Take(MaxSuggestions)];
+
+    /// <summary>Most suggestion pills shown.</summary>
+    public const int MaxSuggestions = 4;
+
     /// <summary>True once every provider's status has been checked.</summary>
     public bool StatusesKnown => Providers.All(p => p.Status is not null);
 
@@ -623,6 +686,17 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
 
     /// <summary>Selects the provider passed as parameter.</summary>
     public RelayCommand SelectProviderCommand { get; }
+
+    /// <summary>Selects the model passed as parameter (a <see cref="ModelChoice"/> of <see cref="Models"/>; not during a turn).</summary>
+    public RelayCommand SelectModelCommand => _selectModel ??= new RelayCommand(
+        p =>
+        {
+            if (p is ModelChoice model && !IsBusy && Models.Contains(model))
+            {
+                SelectedModel = model;
+            }
+        },
+        p => !IsBusy && p is ModelChoice);
 
     /// <summary>Opens the sign-in terminal for the provider passed as parameter (default: selected).</summary>
     public RelayCommand SignInCommand { get; }
@@ -835,7 +909,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
                         break;
                     }
 
-                    _currentAssistant = new AssistantMessageItem(string.Empty, isStreaming: true);
+                    _currentAssistant = new AssistantMessageItem(string.Empty, isStreaming: true) { StartsReply = IsNewReply() };
                     CloseActivityGroup();
                     Items.Add(_currentAssistant);
                 }
@@ -848,7 +922,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
                     if (!string.IsNullOrWhiteSpace(done.Text))
                     {
                         CloseActivityGroup();
-                        Items.Add(new AssistantMessageItem(done.Text, isStreaming: false));
+                        Items.Add(new AssistantMessageItem(done.Text, isStreaming: false) { StartsReply = IsNewReply() });
                     }
                 }
                 else
@@ -1402,8 +1476,10 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         var version = !string.IsNullOrWhiteSpace(acad.Product) ? acad.Product.Trim()
             : string.IsNullOrWhiteSpace(acad.AcadVersion) ? "AutoCAD" : "AutoCAD " + acad.AcadVersion;
         DocumentText = string.IsNullOrWhiteSpace(acad.DocumentTitle) ? $"{version} · No drawing open" : $"{version} · {acad.DocumentTitle}";
+        ProductText = version;
         var drawing = _session?.Drawing;
         DrawingTitle = drawing?.DisplayTitle ?? (string.IsNullOrWhiteSpace(acad.DocumentTitle) ? "No drawing" : acad.DocumentTitle);
+        DrawingName = drawing?.Title ?? (string.IsNullOrWhiteSpace(acad.DocumentTitle) ? "No drawing open" : acad.DocumentTitle);
         IsDrawingClosed = drawing?.IsClosed == true;
     }
 
@@ -1700,12 +1776,30 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
 
     private void RaiseEmptyState() => OnPropertiesChanged(nameof(ShowSetup), nameof(ShowWelcome), nameof(HasItems));
 
+    // True when no assistant text has been added since the user's last message (the next text starts the answer).
+    private bool IsNewReply()
+    {
+        for (var i = Items.Count - 1; i >= 0; i--)
+        {
+            switch (Items[i])
+            {
+                case AssistantMessageItem:
+                    return false;
+                case UserMessageItem:
+                    return true;
+            }
+        }
+
+        return true;
+    }
+
     private void RefreshCommands()
     {
         OnPropertyChanged(nameof(CanSend));
         SendCommand.NotifyCanExecuteChanged();
         StopCommand.NotifyCanExecuteChanged();
         SelectProviderCommand.NotifyCanExecuteChanged();
+        _selectModel?.NotifyCanExecuteChanged();
         AttachCommand.NotifyCanExecuteChanged();
         RefreshComposerCommands();
     }
