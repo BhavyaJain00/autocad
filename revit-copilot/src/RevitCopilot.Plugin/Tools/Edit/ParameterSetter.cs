@@ -197,6 +197,11 @@ internal static class ParameterSetter
             return parameter.Set(Number(value, where, ["°", "degrees", "degree", "deg"], "an angle in degrees such as 90 or \"30°\"") * Math.PI / 180.0);
         }
 
+        if (SameSpec(spec, SpecTypeId.Slope))
+        {
+            return SetSlope(parameter, value, where);
+        }
+
         if (SameSpec(spec, SpecTypeId.Area))
         {
             return parameter.Set(Scaled(value, where, [("sqft", 1), ("sq.ft.", 1), ("sq.ft", 1), ("ft2", 1), ("ft²", 1), ("sf", 1), ("sqm", SquareFeetPerSquareMetre), ("sq.m", SquareFeetPerSquareMetre), ("m2", SquareFeetPerSquareMetre), ("m²", SquareFeetPerSquareMetre)], "an area in square feet such as 120, or \"11.2 m2\""));
@@ -221,6 +226,37 @@ internal static class ParameterSetter
         }
 
         return parameter.Set(number);
+    }
+
+    // A slope (roof, ramp): a number or "30°" is degrees; other text ("6:12", "50%", "6\"/12\"") is read by Revit in the
+    // project's slope units.
+    private static bool SetSlope(Parameter parameter, JsonNode value, string where)
+    {
+        if (!CopilotJson.TryGetDouble(value, out var degrees))
+        {
+            var text = (CopilotJson.TryGetString(value) ?? string.Empty).Trim();
+            var number = text.ToLowerInvariant();
+            foreach (var suffix in new[] { "°", "degrees", "degree", "deg" })
+            {
+                if (number.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    number = number[..^suffix.Length].Trim();
+                    break;
+                }
+            }
+
+            if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out degrees))
+            {
+                return parameter.SetValueString(text);
+            }
+        }
+
+        if (!(degrees > -90 && degrees < 90))
+        {
+            throw new ToolException($"{where}: a slope in degrees must be between -90 and 90 (e.g. 30), or text such as \"6:12\".");
+        }
+
+        return parameter.Set(UnitUtils.ConvertToInternalUnits(degrees, UnitTypeId.SlopeDegrees));
     }
 
     private static bool SetInteger(Parameter parameter, JsonNode value, string where)

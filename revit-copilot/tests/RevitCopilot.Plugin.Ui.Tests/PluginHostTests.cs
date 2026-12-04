@@ -27,6 +27,37 @@ public sealed class ToolRegistryTests
     }
 
     [Fact]
+    public void Tolerant_default_registry_reports_no_problems_and_keeps_every_tool()
+    {
+        var strict = ToolRegistry.CreateDefault();
+        var tolerant = ToolRegistry.CreateDefault(out var problems);
+
+        Assert.Empty(problems);
+        Assert.Equal(strict.Definitions.Select(d => d.Name), tolerant.Definitions.Select(d => d.Name));
+    }
+
+    [Theory]
+    [InlineData("nanm")]
+    [InlineData("NaNft")]
+    [InlineData("infinityft")]
+    [InlineData("-Infinitymm")]
+    [InlineData("1e400mm")]
+    public void Non_finite_lengths_are_not_lengths(string text)
+    {
+        Assert.False(RevitUnits.TryParseLength(text, out var feet));
+        Assert.Equal(0, feet);
+    }
+
+    [Fact]
+    public void Ordinary_lengths_still_parse()
+    {
+        Assert.True(RevitUnits.TryParseLength("3048mm", out var feet));
+        Assert.Equal(10, feet, 6);
+        Assert.True(RevitUnits.TryParseLength("12'6\"", out feet));
+        Assert.Equal(12.5, feet, 6);
+    }
+
+    [Fact]
     public void Duplicate_reserved_and_invalid_tools_are_rejected()
     {
         var duplicate = Assert.Throws<ArgumentException>(() => new ToolRegistry([Spec("draw_line"), Spec("draw_line")]));

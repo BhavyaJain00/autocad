@@ -248,7 +248,7 @@ internal static class DrawingSet
             Note = roomLevels.Count == 0 ? "no rooms yet: the statement stays empty until rooms are placed" : null,
         });
 
-        MatchExisting(doc, drawings);
+        MatchExisting(doc, drawings, box);
         return new DrawingSetPlan(drawings, assumptions, paper, planScale);
     }
 
@@ -386,6 +386,10 @@ internal static class DrawingSet
                 continue;
             }
 
+            // What existed before this drawing, so a drawing that fails halfway leaves nothing behind.
+            var created0 = factory.Created.Count;
+            var made0 = factory.Made.Count;
+            var views0 = new HashSet<ElementId>(new FilteredElementCollector(doc).OfClass(typeof(View)).ToElementIds());
             try
             {
                 View view = d.Kind switch
@@ -395,14 +399,15 @@ internal static class DrawingSet
                     "layout" => factory.Layout(d.Layout!, d.Level!, d.Title, d.Scale, tag: true),
                     "elevation" => factory.Elevations(d.Direction!, null, d.Title, d.Scale)[0],
                     "section" => factory.Section(d.A!, d.B!, null, null, d.Title, d.Scale),
-                    "callout" => factory.Callout(ParentPlan(doc, drawings, views, d.Level!), d.A!, d.B!, d.Title, d.Scale),
+                    "callout" => factory.Callout(ParentPlan(doc, plan.Drawings, views, d.Level!), d.A!, d.B!, d.Title, d.Scale),
                     "schedule" => factory.Schedule(d.Category!, d.Fields, null, null, null, d.Title),
                     _ => throw new ToolException("unknown kind " + d.Kind),
                 };
                 views[d] = view;
             }
-            catch (Exception ex) when (ViewLookup.IsRevitError(ex) || (ex is ToolException && doc.IsModifiable))
+            catch (Exception ex) when ((ViewLookup.IsRevitError(ex) || ex is ToolException) && doc.IsModifiable)
             {
+                Discard(doc, factory, created0, made0, views0);
                 skipped.Add(new JsonObject { ["key"] = d.Key, ["reason"] = ex.Message.Trim() });
             }
         }
@@ -413,7 +418,10 @@ internal static class DrawingSet
         // Titles on sheets: existing views keep their names but print the planned title.
         foreach (var (d, view) in views)
         {
-            SetTitleOnSheet(view, d.Title);
+            if (SetTitleOnSheet(view, d.Title) && !created.Contains(view.Id) && !modified.Contains(view.Id))
+            {
+                modified.Add(view.Id);
+            }
         }
 
         // Sheets, in plan order.
@@ -450,7 +458,8 @@ internal static class DrawingSet
             }
 
             var first = group.First();
-            var (sheet, existed) = maker.Sheet(first.SheetNumber, first.SheetName, titleBlock);
+            // An existing sheet with this number keeps the user's name.
+            var (sheet, existed) = maker.Sheet(first.SheetNumber, first.SheetName, titleBlock, rename: false);
             if (!existed)
             {
                 scope.Checkpoint();
@@ -478,12 +487,15 @@ internal static class DrawingSet
         };
     }
 
-    /// <summary>Sets the view's "Title on Sheet" to <paramref name="title"/> when its name differs and the title is empty.</summary>
-    private static void SetTitleOnSheet(View view, string title)
+    /// <summary>
+    /// Sets the view's "Title on Sheet" to <paramref name="title"/> when its name differs and the title is empty; true
+    /// when it was set.
+    /// </summary>
+    private static bool SetTitleOnSheet(View view, string title)
     {
         if (view is ViewSchedule || string.Equals(view.Name, title, StringComparison.OrdinalIgnoreCase))
         {
-            return;
+            return false;
         }
 
         try
@@ -491,31 +503,118 @@ internal static class DrawingSet
             var parameter = view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION);
             if (parameter is { IsReadOnly: false } && string.IsNullOrWhiteSpace(parameter.AsString()))
             {
-                parameter.Set(title);
+                return parameter.Set(title);
             }
         }
         catch (Exception ex) when (ViewLookup.IsRevitError(ex))
         {
             // The viewport shows the view name then.
         }
+
+        return false;
     }
 
-    // The floor plan of the stair's level: the planned one (existing or just made), else any plan of that level.
-    private static View ParentPlan(Document doc, List<PlannedDrawing> drawings, Dictionary<PlannedDrawing, View> views, Level level)
+    // Deletes what a failed drawing left behind (marker, half-made view or schedule, tags) and forgets it.
+    private static void Discard(Document doc, ViewFactory factory, int created0, int made0, HashSet<ElementId> views0)
     {
-        var planned = drawings.FirstOrDefault(d => d.Kind == "floor_plan" && d.Level?.Id == level.Id);
-        if (planned is not null && views.TryGetValue(planned, out var view))
+        var leftovers = factory.Created.Skip(created0).ToList();
+        leftovers.AddRange(new FilteredElementCollector(doc).OfClass(typeof(View)).ToElementIds().Where(id => !views0.Contains(id)));
+        foreach (var id in leftovers.Distinct())
         {
-            return view;
+            try
+            {
+                if (doc.GetElement(id) is not null)
+                {
+                    doc.Delete(id);
+                }
+            }
+            catch (Exception ex) when (ViewLookup.IsRevitError(ex))
+            {
+                // It stays; harmless.
+            }
+        }
+
+        factory.Created.RemoveRange(created0, factory.Created.Count - created0);
+        factory.Made.RemoveRange(made0, factory.Made.Count - made0);
+    }
+
+    // The floor plan of the stair's level: the planned one (just made, or existing even when not included), else a
+    // plain floor plan of that level (not a site or layout plan; the callout copies its cut plane), the one named like
+    // the planned title or the level first, then one cut below 8'.
+    private static View ParentPlan(Document doc, List<PlannedDrawing> allDrawings, Dictionary<PlannedDrawing, View> views, Level level)
+    {
+        var planned = allDrawings.FirstOrDefault(d => d.Kind == "floor_plan" && d.Level?.Id == level.Id);
+        if (planned is not null && (views.TryGetValue(planned, out var view) ? view : planned.Existing) is { } plan)
+        {
+            return plan;
+        }
+
+        bool Named(View v, string? text) => text is not null && (string.Equals(v.Name, text, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(v.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString(), text, StringComparison.OrdinalIgnoreCase));
+        bool LowCut(ViewPlan v)
+        {
+            try
+            {
+                var range = v.GetViewRange();
+                var offset = range.GetOffset(PlanViewPlane.CutPlane);
+                return range.GetLevelId(PlanViewPlane.CutPlane) == level.Id && offset > 0 && offset < 8.0;
+            }
+            catch (Exception ex) when (ViewLookup.IsRevitError(ex))
+            {
+                return false;
+            }
         }
 
         return new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>()
-                .FirstOrDefault(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel?.Id == level.Id && !v.IsCallout)
+                .Where(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel?.Id == level.Id && !v.IsCallout &&
+                    !v.Name.Contains("SITE", StringComparison.OrdinalIgnoreCase) && !v.Name.Contains("LAYOUT", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(v => Named(v, planned?.Title) || Named(v, level.Name) ? 0 : 1)
+                .ThenBy(v => LowCut(v) ? 0 : 1)
+                .FirstOrDefault()
             ?? throw new ToolException($"No floor plan of {level.Name} to draw the stair callout in: include its floor plan (plan_...) too.");
     }
 
-    private static void MatchExisting(Document doc, List<PlannedDrawing> drawings)
+    private static void MatchExisting(Document doc, List<PlannedDrawing> drawings, BoundingBoxXYZ? building)
     {
+        // An existing elevation (e.g. the template's "North") is reused only when the whole building lies in front of
+        // it; a marker standing inside or beyond the house would show part of it, so a new one is made instead.
+        bool Frames(View v)
+        {
+            if (building is null)
+            {
+                return true;
+            }
+
+            try
+            {
+                if (v.CropBox is not { } crop)
+                {
+                    return false;
+                }
+
+                var inverse = crop.Transform.Inverse;
+                foreach (var x in new[] { building.Min.X, building.Max.X })
+                {
+                    foreach (var y in new[] { building.Min.Y, building.Max.Y })
+                    {
+                        foreach (var z in new[] { building.Min.Z, building.Max.Z })
+                        {
+                            if (inverse.OfPoint(new XYZ(x, y, z)).Z > crop.Max.Z + 0.01)
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ViewLookup.IsRevitError(ex))
+            {
+                return true;
+            }
+        }
+
         var views = ViewLookup.AllViews(doc).Where(v => v is not ViewSheet).ToList();
         bool Named(View v, string text) => string.Equals(v.Name, text, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(v.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString(), text, StringComparison.OrdinalIgnoreCase);
@@ -529,7 +628,7 @@ internal static class DrawingSet
                 "floor_plan" => views.FirstOrDefault(v => v.ViewType == ViewType.FloorPlan && !v.IsCallout && v.GenLevel?.Id == d.Level?.Id && (Named(v, d.Title) || Named(v, d.Level!.Name))),
                 "layout" => views.FirstOrDefault(v => v.ViewType == ViewType.FloorPlan && (Named(v, d.Title) ||
                     (v.GenLevel?.Id == d.Level?.Id && Has(v, d.Title[(d.Title.IndexOf(" - ", StringComparison.Ordinal) + 3)..])))),
-                "elevation" => views.FirstOrDefault(v => v.ViewType == ViewType.Elevation && (Named(v, d.Title) || Named(v, d.Direction!) || Named(v, d.Direction + " ELEVATION"))),
+                "elevation" => views.FirstOrDefault(v => v.ViewType == ViewType.Elevation && (Named(v, d.Title) || Named(v, d.Direction!) || Named(v, d.Direction + " ELEVATION")) && Frames(v)),
                 "section" => views.FirstOrDefault(v => v.ViewType == ViewType.Section && (Named(v, d.Title) || Has(v, "stair"))),
                 "callout" => views.FirstOrDefault(v => v.ViewType is ViewType.FloorPlan or ViewType.Detail && Has(v, "stair")),
                 "schedule" => views.OfType<ViewSchedule>().FirstOrDefault(v => Named(v, d.Title) || (d.Key != "area_statement" && ScheduleOf(v, doc) == d.Category)),
@@ -570,10 +669,11 @@ internal static class DrawingSet
                 continue;
             }
 
+            // ProjectElevation: the same Z as the model geometry (Elevation may be relative to the survey point).
             var level = doc.GetElement(element.LevelId) as Level
-                ?? ViewLookup.Levels(doc).Where(l => l.Elevation <= box.Min.Z + 0.5).OrderByDescending(l => l.Elevation).FirstOrDefault()
+                ?? ViewLookup.Levels(doc).Where(l => l.ProjectElevation <= box.Min.Z + 0.5).OrderByDescending(l => l.ProjectElevation).FirstOrDefault()
                 ?? ground;
-            if (best is null || level.Id == ground.Id && best.Level.Id != ground.Id || level.Elevation < best.Level.Elevation)
+            if (best is null || level.Id == ground.Id && best.Level.Id != ground.Id || level.ProjectElevation < best.Level.ProjectElevation)
             {
                 best = new StairInfo(box, level);
             }

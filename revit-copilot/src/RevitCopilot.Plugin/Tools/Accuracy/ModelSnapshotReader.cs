@@ -19,6 +19,9 @@ internal static class ModelSnapshotReader
     /// <summary>Most elements of one kind read (larger models are sampled up to here).</summary>
     private const int MaxElements = 5000;
 
+    /// <summary>Words every storey name may contain ("Floor 1", "FIRST FLOOR"): they tell no floor from another.</summary>
+    private static readonly HashSet<string> GenericWords = new(StringComparer.Ordinal) { "floor", "floors", "level", "levels", "storey", "story", "plan", "the" };
+
     /// <summary>
     /// Reads the level that matches <paramref name="floorText"/> / <paramref name="levelNode"/>. The plan's plot corner
     /// 0,0 lies at <paramref name="origin"/> (project inches), else at the floor's own origin, else at project 0,0.
@@ -59,8 +62,7 @@ internal static class ModelSnapshotReader
 
         var at = origin ?? floor.Origin ?? new Pt(0, 0);
         var next = stories.FirstOrDefault(l => l.Elevation > level.Elevation + 1e-6 && l.Id != level.Id);
-        var planView = new FilteredElementCollector(document).OfClass(typeof(ViewPlan)).Cast<ViewPlan>()
-            .FirstOrDefault(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel is { } planLevel && planLevel.Id == level.Id);
+        var planView = PlanViewOf(document, level);
         var snapshot = new ModelSnapshot
         {
             LevelName = level.Name,
@@ -138,7 +140,7 @@ internal static class ModelSnapshotReader
         }
 
         var word = FirstWord(floor.Name);
-        if (word.Length >= 4 && stories.FirstOrDefault(l => NameKey(l.Name).Contains(word, StringComparison.Ordinal)) is { } similar)
+        if (IsTellingWord(word) && stories.Where(l => NameKey(l.Name).Contains(word, StringComparison.Ordinal)).ToList() is [var similar])
         {
             return (similar, $"level whose name contains '{word}'");
         }
@@ -159,7 +161,7 @@ internal static class ModelSnapshotReader
             return (same, "floor named like the level");
         }
 
-        if (plan.Floors.FirstOrDefault(f => FirstWord(f.Name) is { Length: >= 4 } word && key.Contains(word, StringComparison.Ordinal)) is { } similar)
+        if (plan.Floors.Where(f => FirstWord(f.Name) is var word && IsTellingWord(word) && key.Contains(word, StringComparison.Ordinal)).ToList() is [var similar])
         {
             return (similar, $"floor whose first word '{FirstWord(similar.Name)}' is in the level name");
         }
@@ -177,6 +179,23 @@ internal static class ModelSnapshotReader
     {
         var word = name.Trim().Split([' ', '-', '_'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
         return NameKey(word);
+    }
+
+    /// <summary>True for a first word long and specific enough to pair a floor with a level by name ("ground", "first").</summary>
+    private static bool IsTellingWord(string word) => word.Length >= 4 && !GenericWords.Contains(word);
+
+    /// <summary>
+    /// The level's floor plan to read door swings in: the plan named like the level (setup_project names it so), else a
+    /// primary (not dependent) plan that is not a site plan, else any floor plan of the level.
+    /// </summary>
+    private static ViewPlan? PlanViewOf(Document document, Level level)
+    {
+        var plans = new FilteredElementCollector(document).OfClass(typeof(ViewPlan)).Cast<ViewPlan>()
+            .Where(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel is { } planLevel && planLevel.Id == level.Id)
+            .ToList();
+        return plans.FirstOrDefault(v => string.Equals(v.Name, level.Name, StringComparison.OrdinalIgnoreCase))
+            ?? plans.FirstOrDefault(v => v.GetPrimaryViewId() == ElementId.InvalidElementId && !v.Name.Contains("site", StringComparison.OrdinalIgnoreCase))
+            ?? plans.FirstOrDefault();
     }
 
     private sealed class LevelReader
@@ -201,7 +220,8 @@ internal static class ModelSnapshotReader
             var read = 0;
             foreach (var wall in new FilteredElementCollector(_document).OfClass(typeof(Wall)).Cast<Wall>())
             {
-                if (wall.LevelId != _level.Id || IsDemolished(wall))
+                // A stacked wall's members lie on its line too: the stacked parent stands for the whole wall.
+                if (wall.LevelId != _level.Id || IsDemolished(wall) || wall.IsStackedWallMember)
                 {
                     continue;
                 }

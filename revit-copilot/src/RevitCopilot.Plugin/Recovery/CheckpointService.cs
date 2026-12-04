@@ -34,6 +34,9 @@ internal static class CheckpointService
     /// <summary>Models larger than this are not copied.</summary>
     public const long MaxCopyBytes = 300L * 1024 * 1024;
 
+    // Guard's reason when the newest step is the checkpoint's: the restore is done, not stopped.
+    private const string ReachedReason = "the checkpoint is reached";
+
     private static readonly Lock Gate = new();
     private static readonly Dictionary<string, List<Mark>> Marks = new(StringComparer.Ordinal);
     private static readonly Lazy<CheckpointStore> LazyStore = new(CheckpointStore.CreateDefault);
@@ -86,6 +89,7 @@ internal static class CheckpointService
             CreatedUtc = created,
             ModelTitle = state.Title,
             TopSerial = state.History.Top?.Serial ?? 0,
+            ClearedAt = state.History.ClearedAt,
             CopilotSteps = copilotSteps.Count,
             RecentSteps = [.. copilotSteps.TakeLast(5).Select(s => s.Title)],
             Fingerprint = state.Fingerprint,
@@ -232,7 +236,9 @@ internal static class CheckpointService
         }
 
         context.Log($"Restoring checkpoint '{mark.Name}': undoing {state.CopilotSteps.Count} copilot step(s).");
-        var outcome = await CopilotUndo.UndoAsync(context, target, state.CopilotSteps.Count, h => Guard(mark, h), cancellationToken).ConfigureAwait(false);
+        var outcome = await CopilotUndo.UndoAsync(context, target, state.CopilotSteps.Count, h => Guard(mark, h), UndoHistory.MaxSteps, cancellationToken).ConfigureAwait(false);
+        var reached = outcome.Steps.Count == state.CopilotSteps.Count ||
+                      string.Equals(outcome.StoppedBecause, ReachedReason, StringComparison.Ordinal);
         var undone = new JsonArray(outcome.Steps.Select(s => (JsonNode?)s.Step.Title).ToArray());
 
         DrawingFingerprint? now = null;
@@ -259,7 +265,7 @@ internal static class CheckpointService
             data["matchesCheckpoint"] = matches;
             data["elementsNow"] = now.EntityCount;
             data["elementsAtCheckpoint"] = mark.Fingerprint.EntityCount;
-            if (!matches && outcome.Steps.Count == state.CopilotSteps.Count)
+            if (!matches && reached)
             {
                 warnings.Add($"The model's elements differ from the checkpoint ({now.EntityCount} now, {mark.Fingerprint.EntityCount} then): check it (list_elements, capture_view) before continuing.");
             }
@@ -267,7 +273,7 @@ internal static class CheckpointService
 
         var deleted = outcome.Steps.SelectMany(s => s.Change.Deleted).Distinct().ToList();
         var restored = outcome.Steps.SelectMany(s => s.Change.Added).Distinct().ToList();
-        if (outcome.Steps.Count == state.CopilotSteps.Count)
+        if (reached)
         {
             var result = ToolResult.Ok(
                 $"{target.Title} is back at checkpoint '{mark.Name}': undid {outcome.Steps.Count} copilot call(s) ({string.Join(", ", outcome.Steps.Select(s => "'" + s.Step.Title + "'"))}). " +
@@ -276,7 +282,7 @@ internal static class CheckpointService
             return result with { DeletedIds = deleted, CreatedIds = restored, Warnings = warnings };
         }
 
-        var partial = $"Restoring checkpoint '{mark.Name}' stopped after {outcome.Steps.Count} of {state.CopilotSteps.Count} undo step(s): {outcome.StoppedBecause ?? "unknown reason"} " +
+        var partial = $"Restoring checkpoint '{mark.Name}' stopped after {outcome.Steps.Count} of {state.CopilotSteps.Count} undo step(s): {outcome.StoppedBecause ?? "it stopped at the per-call limit; call restore_checkpoint again to undo the rest."} " +
                       "The model is now between the checkpoint and where it was; check it (list_elements, capture_view) and tell the user.";
         var errors = new List<string> { partial };
         errors.AddRange(warnings);
@@ -316,12 +322,12 @@ internal static class CheckpointService
         var top = history.Top;
         if (top is null)
         {
-            return mark.TopSerial == 0 ? "the checkpoint is reached" : "Revit's Undo list no longer reaches the checkpoint";
+            return mark.TopSerial == 0 ? ReachedReason : "Revit's Undo list no longer reaches the checkpoint";
         }
 
         if (top.Serial <= mark.TopSerial)
         {
-            return "the checkpoint is reached";
+            return ReachedReason;
         }
 
         return mark.TopSerial != 0 && history.Undo.All(s => s.Serial != mark.TopSerial)
@@ -331,6 +337,12 @@ internal static class CheckpointService
 
     private static MarkState Evaluate(Mark mark, UndoHistorySnapshot history)
     {
+        if (history.ClearedAt != mark.ClearedAt)
+        {
+            // Revit cleared the Undo list (Synchronize with Central, Reload Latest) after the checkpoint was set.
+            return new MarkState(false, [], []);
+        }
+
         var index = -1;
         if (mark.TopSerial != 0)
         {
@@ -480,6 +492,9 @@ internal static class CheckpointService
 
         // Serial of the newest Undo step when the checkpoint was set (0 = the Undo list was empty).
         public required long TopSerial { get; init; }
+
+        // UndoHistorySnapshot.ClearedAt when it was set: another value later = Revit cleared the Undo list since.
+        public long ClearedAt { get; init; }
 
         public required int CopilotSteps { get; init; }
 

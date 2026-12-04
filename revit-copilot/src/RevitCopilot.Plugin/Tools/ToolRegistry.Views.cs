@@ -455,9 +455,10 @@ public sealed partial class ToolRegistry
             cancellationToken).ConfigureAwait(false);
 
         var pages = data["pages"]!.GetValue<int>();
-        var message = data["files"] is JsonArray files
-            ? $"Saved {files.Count} PDFs ({pages} pages) in {data["folder"]}. Tell the user where they are."
-            : $"Saved a {pages}-page PDF: {data["file"]}. Tell the user where it is.";
+        var fileCount = data["files"]!.AsArray().Count;
+        var message = data["combined"]!.GetValue<bool>()
+            ? $"Saved a {pages}-page PDF: {data["file"]}. Tell the user where it is."
+            : $"Saved {fileCount} of {data["batches"]!.GetValue<int>()} PDFs ({pages} pages) in {data["folder"]}. Tell the user where they are.";
         if (data["failed"] is JsonArray failed)
         {
             message += " Revit reported problems with: " + string.Join(", ", failed.Select(f => f!.GetValue<string>())) + ".";

@@ -144,11 +144,8 @@ public sealed class PaneHost : IDockablePaneProvider, IDisposable
     /// <summary>Shows the pane on the tab of <paramref name="sessionId"/>. API context.</summary>
     public void Reveal(UIApplication app, string? sessionId)
     {
-        if (!IsVisible)
-        {
-            Show(app);
-        }
-
+        // Always Show: IsShown() is also true for a pane on a background tab, and Show is harmless when it is in front.
+        Show(app);
         _pane?.ShowSession(sessionId);
     }
 

@@ -50,6 +50,9 @@ public static class InspectLookup
             return ActiveView(app, document);
         }
 
+        // A number that is the id of something else may still be a sheet number ("101") or a view name ("1"): keep the
+        // id problem and say it only when no name matches either.
+        string? idProblem = null;
         if (RevitIds.TryParse(spec, out var id) && document.GetElement(id) is { } byId)
         {
             if (byId is View found && (allowTemplates || !found.IsTemplate))
@@ -57,7 +60,7 @@ public static class InspectLookup
                 return found;
             }
 
-            throw new ToolException($"Element {id.Value} is not a view{(byId is View ? " (it is a view template)" : string.Empty)}. Call list_views for view names and ids.");
+            idProblem = $"Element {id.Value} is not a view{(byId is View ? " (it is a view template)" : string.Empty)}. Call list_views for view names and ids.";
         }
 
         text ??= spec.ToJsonString();
@@ -71,6 +74,13 @@ public static class InspectLookup
         {
             var kind = Normalize(text[..colon]);
             var name = text[(colon + 1)..].Trim();
+            if (kind == "sheet" && views.OfType<ViewSheet>().FirstOrDefault(v =>
+                    string.Equals(v.SheetNumber, name, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(v.SheetNumber + " - " + v.Name, name, StringComparison.OrdinalIgnoreCase)) is { } numbered)
+            {
+                return numbered;
+            }
+
             var typed = views.Where(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase) && Normalize(KindLabel(v)) == kind).ToList();
             if (typed.Count >= 1)
             {
@@ -102,6 +112,11 @@ public static class InspectLookup
         if (partial.Count == 1)
         {
             return partial[0];
+        }
+
+        if (idProblem is not null)
+        {
+            throw new ToolException(idProblem);
         }
 
         var examples = (partial.Count > 1 ? partial : views.Where(v => v is not ViewSheet && v.ViewType != ViewType.ProjectBrowser && v.ViewType != ViewType.SystemBrowser))

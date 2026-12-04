@@ -124,7 +124,9 @@ public sealed partial class ToolRegistry
                 "tags and dimensions, or show the user. view = \"active\" (default), a view name (\"Level 1\", \"Floor Plan: Level 1\", " +
                 "\"South\", \"{3D}\"), a sheet number (\"A101\") or an id; the view need not be open. width_px = pixels of the longer " +
                 "side (400-2000, default 1200; more for detail, less for an overview). Returns the image plus the view facts {name, " +
-                "kind, scale, level, detailLevel, crop {min, max, width, depth} in model coordinates}. Schedules cannot be pictured.",
+                "kind, scale, level, detailLevel, crop}: plans crop {min, max, width, depth} in model coordinates; elevations and " +
+                "sections crop {left, right (bottom corners, model coordinates), width, height (as seen in the view), viewDepth, " +
+                "bottom, top}. Schedules cannot be pictured.",
             InputSchema = Schema.Object(
                 Schema.Opt("view", Schema.NameOrId("The view or sheet (default \"active\").")),
                 Schema.Opt("width_px", Schema.Integer($"Pixels of the longer side (default {ViewCapture.DefaultSize}).", ViewCapture.MinSize, ViewCapture.MaxSize))),

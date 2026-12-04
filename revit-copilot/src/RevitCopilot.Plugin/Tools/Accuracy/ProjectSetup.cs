@@ -319,6 +319,9 @@ internal static class ProjectSetup
             }
 
             Guard("project information", SetProjectInfo);
+
+            // Revit reports a transaction's warnings when it commits: commit the last step now so they reach the report.
+            _scope.Checkpoint();
             _report.Warnings.AddRange(_scope.Warnings);
             return _report;
         }
@@ -332,15 +335,15 @@ internal static class ProjectSetup
             var units = _document.GetUnits();
             if (_options.Metric)
             {
-                Format(units, SpecTypeId.Length, UnitTypeId.Millimeters, 1);
-                Format(units, SpecTypeId.Area, UnitTypeId.SquareMeters, 0.01);
+                Format(units, SpecTypeId.Length, UnitTypeId.Millimeters, 1, null);
+                Format(units, SpecTypeId.Area, UnitTypeId.SquareMeters, 0.01, SymbolTypeId.MSup2);
                 _report.Units["length"] = "millimetres (1 mm)";
                 _report.Units["area"] = "square metres (0.01)";
             }
             else
             {
-                Format(units, SpecTypeId.Length, UnitTypeId.FeetFractionalInches, 1.0 / 24);
-                Format(units, SpecTypeId.Area, UnitTypeId.SquareFeet, 0.01);
+                Format(units, SpecTypeId.Length, UnitTypeId.FeetFractionalInches, 1.0 / 24, null);
+                Format(units, SpecTypeId.Area, UnitTypeId.SquareFeet, 0.01, SymbolTypeId.Sf);
                 _report.Units["length"] = "feet and fractional inches, to 1/2\"";
                 _report.Units["area"] = "square feet (0.01)";
             }
@@ -349,9 +352,34 @@ internal static class ProjectSetup
             _report.Changed.Add("Project units: " + _report.Units["length"] + "; areas in " + _report.Units["area"] + ".");
         }
 
-        private static void Format(Units units, ForgeTypeId spec, ForgeTypeId unit, double accuracy)
+        /// <summary>
+        /// Sets the unit and accuracy of <paramref name="spec"/>, keeping the template's unit symbol when it suits the unit
+        /// (else <paramref name="fallbackSymbol"/>, e.g. SF / m², when valid): new FormatOptions(unit) alone has no symbol.
+        /// </summary>
+        private static void Format(Units units, ForgeTypeId spec, ForgeTypeId unit, double accuracy, ForgeTypeId? fallbackSymbol)
         {
-            var format = new FormatOptions(unit) { UseDefault = false };
+            var valid = FormatOptions.GetValidSymbols(unit);
+            ForgeTypeId? symbol = null;
+            try
+            {
+                var old = units.GetFormatOptions(spec);
+                if (!old.UseDefault && old.GetSymbolTypeId() is { } oldSymbol && !oldSymbol.Empty() && valid.Any(v => v.Equals(oldSymbol)))
+                {
+                    symbol = oldSymbol;
+                }
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                // No readable symbol: use the fallback below.
+            }
+
+            if (symbol is null && fallbackSymbol is not null && valid.Any(v => v.Equals(fallbackSymbol)))
+            {
+                symbol = fallbackSymbol;
+            }
+
+            var format = symbol is null ? new FormatOptions(unit) : new FormatOptions(unit, symbol);
+            format.UseDefault = false;
             if (FormatOptions.IsValidAccuracy(unit, accuracy))
             {
                 format.Accuracy = accuracy;
@@ -385,15 +413,21 @@ internal static class ProjectSetup
                 else if (plan.Storey && existing.FirstOrDefault(l => !used.Contains(l.Id.Value) && IsTemplateLevel(l.Name) && !plannedKeys.Contains(ModelSnapshotReader.NameKey(l.Name))) is { } template)
                 {
                     level = template;
-                    oldName = level.Name;
-                    if (!TryRename(level, plan.Name))
+                    var templateName = level.Name;
+                    if (TryRename(level, plan.Name))
                     {
-                        _report.Warnings.Add($"Level {oldName} could not be renamed {plan.Name}.");
+                        oldName = templateName;
+                        status = $"renamed from {templateName}";
+                        _report.Changed.Add($"Level {templateName} renamed {level.Name}.");
+                        _report.ModifiedIds.Add(level.Id.Value);
                     }
-
-                    status = $"renamed from {oldName}";
-                    _report.Changed.Add($"Level {oldName} renamed {level.Name}.");
-                    _report.ModifiedIds.Add(level.Id.Value);
+                    else
+                    {
+                        // Not renamed: the level (and its plans) keep the template name, so nothing is reported as renamed.
+                        status = $"reused as {templateName} (could not be renamed {plan.Name})";
+                        _report.Warnings.Add($"Level {templateName} could not be renamed {plan.Name}; it is used as {plan.Name} under its old name.");
+                        _report.Reused.Add($"Level {templateName}.");
+                    }
                 }
                 else
                 {
@@ -702,8 +736,17 @@ internal static class ProjectSetup
                     continue;
                 }
 
-                FamilySizes.Writable(type, FamilySizes.WidthParameters, "Width")?.Set(spec.Width);
-                FamilySizes.Writable(type, FamilySizes.HeightParameters, "Height")?.Set(spec.Height);
+                var widthSet = FamilySizes.Writable(type, FamilySizes.WidthParameters, "Width")?.Set(spec.Width) ?? false;
+                var heightSet = FamilySizes.Writable(type, FamilySizes.HeightParameters, "Height")?.Set(spec.Height) ?? false;
+                var (realWidth, realHeight) = FamilySizes.Of(type);
+                var tolerance = 1.0 / 64 / 12;
+                if (!widthSet || !heightSet
+                    || realWidth is not { } w || Math.Abs(w - spec.Width) > tolerance
+                    || realHeight is not { } h || Math.Abs(h - spec.Height) > tolerance)
+                {
+                    _report.Warnings.Add($"{Capital(noun)} type {spec.Name}: the family did not take the size {Ft(spec.Width)} x {Ft(spec.Height)}; it is {(realWidth is { } rw ? Ft(rw) : "?")} x {(realHeight is { } rh ? Ft(rh) : "?")} (see types[].size).");
+                }
+
                 SetMark(type, spec.Mark);
                 if (spec.Sill is { } sill && type.LookupParameter("Default Sill Height") is { StorageType: StorageType.Double, IsReadOnly: false } sillParameter)
                 {

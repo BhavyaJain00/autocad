@@ -12,7 +12,8 @@ namespace RevitCopilot.Plugin.Recovery;
 /// <summary>
 /// The "Resume previous job" cards in the chat pane: when <see cref="ResumeMonitor"/> finds an unfinished job of a model
 /// left by a Revit session that ended, the card goes into the tab working on that model (else the tab shown). Resume
-/// sends <see cref="ResumeMonitor.ResumePrompt"/> in a tab bound to that model; Resume and Dismiss retire the journal.
+/// sends <see cref="ResumeMonitor.ResumePrompt"/> in a tab bound to that model and stops offering the job in this session
+/// (its journal stays for get_resume_info; the new chat's plan retires it); Dismiss retires the journal.
 /// The active model is tracked from ViewActivated (the card's buttons run outside Revit's API context, where the
 /// copilot must not read Revit). Main (UI) thread.
 /// </summary>
@@ -121,7 +122,8 @@ internal static class ResumeCards
 
             var shell = pane.Shell;
             var tab = (drawingId is null ? null : shell.TabForDrawing(drawingId)) ?? shell.SelectedTab;
-            tab.ShowResumeOffer(offer, job => ResumeMonitor.Dismiss(job.Session), job => Resume(job, drawingId));
+            // The card calls the first callback after Resume too: only a Dismiss retires the journal.
+            tab.ShowResumeOffer(offer, Forget, job => Resume(job, drawingId));
             CopilotLog.Info($"Recovery: offered to resume the unfinished job of {offer.DrawingTitle} (journal {offer.Session}).");
         }
         catch (Exception ex)
@@ -162,7 +164,17 @@ internal static class ResumeCards
         shell.SelectTab(tab);
         var job = offer.PlanTitle is { Length: > 0 } plan ? $": {plan}" : string.Empty;
         tab.SendOrQueue("Resume previous job" + job, ResumeMonitor.ResumePrompt(offer));
+        ResumeMonitor.MarkResumed(offer.Session);
         CopilotLog.Info($"Recovery: resuming the unfinished job of {offer.DrawingTitle} (journal {offer.Session}).");
         return true;
+    }
+
+    // Dismiss retires the journal; after a Resume it must stay, or the AI's get_resume_info would find nothing.
+    private static void Forget(ResumeInfo offer)
+    {
+        if (!ResumeMonitor.WasResumed(offer.Session))
+        {
+            ResumeMonitor.Dismiss(offer.Session);
+        }
     }
 }

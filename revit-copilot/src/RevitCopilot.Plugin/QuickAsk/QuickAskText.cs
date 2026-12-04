@@ -173,6 +173,9 @@ public static partial class QuickAskText
     /// <summary>"Undid 3 drawing steps" / "Undid the drawing step".</summary>
     public static string Undone(int calls) => calls == 1 ? "Undone" : string.Create(CultureInfo.InvariantCulture, $"Undone ({calls} drawing steps)");
 
+    /// <summary>"Undid 2 of 5 drawing steps" (Undo stopped part way).</summary>
+    public static string PartlyUndone(int undone, int of) => string.Create(CultureInfo.InvariantCulture, $"Undid {undone} of {of} drawing steps");
+
     /// <summary>Text cut at a word boundary with an ellipsis when longer than <paramref name="max"/>.</summary>
     public static string Shorten(string text, int max)
     {

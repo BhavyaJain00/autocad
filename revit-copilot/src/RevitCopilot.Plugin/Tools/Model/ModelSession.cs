@@ -4,6 +4,7 @@ using Autodesk.Revit.DB;
 using RevitCopilot.Core.Json;
 using RevitCopilot.Core.Tools;
 using RevitCopilot.Plugin.Revit;
+using RevitCopilot.Plugin.Tools.Inspect;
 
 namespace RevitCopilot.Plugin.Tools.Model;
 
@@ -87,19 +88,28 @@ internal sealed class ModelSession
     }
 
     /// <summary>
-    /// Watch mode: shows what was created since the last step (commit, redraw, pause; still one undo step). No-op when
-    /// nothing new was created, and in Fast mode (no pause: everything is committed once at the end, much faster).
+    /// Commits what was created since the last step (still one undo step), so Revit's errors and warnings surface here
+    /// and are attributed to the current item. Watch mode also redraws and pauses; Fast mode only commits. No-op when
+    /// nothing new was created.
     /// </summary>
     public void Step()
     {
         CancellationToken.ThrowIfCancellationRequested();
-        if (!_pending || Scope.StepPause <= TimeSpan.Zero)
+        if (!_pending)
         {
             return;
         }
 
         _pending = false;
-        Scope.Checkpoint();
+        if (Scope.StepPause > TimeSpan.Zero)
+        {
+            Scope.Checkpoint();
+        }
+        else
+        {
+            Scope.CommitStep();
+        }
+
         CancellationToken.ThrowIfCancellationRequested();
     }
 
@@ -113,6 +123,13 @@ internal sealed class ModelSession
         }
     }
 
+    /// <summary>
+    /// Model-coordinate height of <paramref name="level"/> for geometry (lines, loops, insertion points): its elevation
+    /// from the project origin. Level.Elevation is relative to the survey point when the level's Elevation Base is set
+    /// so; use it only for displayed values and level-to-level differences.
+    /// </summary>
+    public static double Z(Level level) => level.ProjectElevation;
+
     /// <summary>All levels, lowest first.</summary>
     public List<Level> Levels() =>
         [.. new FilteredElementCollector(Doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.Elevation).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)];
@@ -121,7 +138,10 @@ internal sealed class ModelSession
     public Level LevelOf(ItemArgs item, string field = "level") =>
         item.Has(field) ? FindLevel(item.Node(field), $"{item.Label}.{field}") : DefaultLevel;
 
-    /// <summary>A level by name (case-insensitive) or id; an error listing the levels when missing.</summary>
+    /// <summary>
+    /// A level by id or name: exact (case-insensitive), else the one level whose name contains the text (the same rule
+    /// as <see cref="InspectLookup.FindLevel"/>); an error listing the levels when missing.
+    /// </summary>
     public Level FindLevel(JsonNode? node, string what)
     {
         var levels = Levels();
@@ -131,7 +151,9 @@ internal sealed class ModelSession
         }
 
         var name = CopilotJson.TryGetString(node)?.Trim() ?? node?.ToJsonString() ?? string.Empty;
+        var partial = name.Length == 0 ? new List<Level>() : levels.Where(l => l.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
         return levels.FirstOrDefault(l => string.Equals(l.Name.Trim(), name, StringComparison.OrdinalIgnoreCase))
+            ?? (partial.Count == 1 ? partial[0] : null)
             ?? throw new ToolException($"{what}: no level '{name}'. Levels: {DescribeLevels(levels)}. Create it with an item {{\"type\":\"level\",\"name\":...,\"elevation\":...}} first.");
     }
 
@@ -190,30 +212,28 @@ internal sealed class ModelSession
         return view;
     }
 
-    /// <summary>A view by name (case-insensitive; also "Floor Plan: Name") or id.</summary>
+    /// <summary>
+    /// A view by id, name (case-insensitive; a floor plan wins over the ceiling plan of the same name) or "Floor Plan:
+    /// Name" - the same rules as the read tools (<see cref="InspectLookup.FindView"/>).
+    /// </summary>
     public View FindView(JsonNode? node, string what)
     {
-        if (RevitIds.TryParse(node, out var id) && Doc.GetElement(id) is View byId)
+        try
         {
-            return byId;
+            return InspectLookup.FindView(Scope.Application, Doc, node);
         }
-
-        var name = CopilotJson.TryGetString(node)?.Trim() ?? node?.ToJsonString() ?? string.Empty;
-        var views = new FilteredElementCollector(Doc).OfClass(typeof(View)).Cast<View>().Where(v => !v.IsTemplate).ToList();
-        var match = views.FirstOrDefault(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase))
-            ?? views.FirstOrDefault(v => string.Equals($"{v.ViewType}: {v.Name}", name, StringComparison.OrdinalIgnoreCase));
-        if (match is not null)
+        catch (ToolException ex)
         {
-            return match;
+            throw new ToolException($"{what}: {ex.Message}", ex);
         }
-
-        var names = views.Where(v => v is ViewPlan || v.ViewType == ViewType.DraftingView).Select(v => v.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).Take(15);
-        throw new ToolException($"{what}: no view '{name}'. Plan and drafting views: {string.Join(", ", names)}. Or call list_views.");
     }
+
+    /// <summary>A view's name with its kind for results: "Floor Plan: First Floor" (Revit's view title).</summary>
+    public static string ViewLabel(View view) => $"{InspectLookup.KindLabel(view)}: {view.Name}";
 
     /// <summary>A view point for annotation: plan views at their level's elevation, others at z = 0.</summary>
     public static XYZ OnView(View view, XYZ plan) =>
-        new(plan.X, plan.Y, view is ViewPlan { GenLevel: { } level } ? level.Elevation : 0);
+        new(plan.X, plan.Y, view is ViewPlan { GenLevel: { } level } ? Z(level) : 0);
 
     /// <summary>
     /// The wall whose location line passes nearest to <paramref name="at"/> among the walls based on

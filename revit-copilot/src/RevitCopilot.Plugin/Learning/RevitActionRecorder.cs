@@ -90,6 +90,8 @@ public sealed class RevitActionRecorder : IUserActionRecorder, IDisposable
             return null;
         }
 
+        // Called from a panel click, outside an API context: reading ActiveUIDocument there usually works but is not
+        // guaranteed, so fall back to the model of the last activated view (tracked inside Revit's ViewActivated event).
         DrawingRef? active;
         try
         {
@@ -97,8 +99,8 @@ public sealed class RevitActionRecorder : IUserActionRecorder, IDisposable
         }
         catch (Exception ex) when (ex is Autodesk.Revit.Exceptions.ApplicationException or InvalidOperationException)
         {
-            CopilotLog.Warn("Learn from me: the active model could not be read", ex);
-            active = null;
+            active = RevitDrawingInteraction.Current?.LastActiveDrawing;
+            CopilotLog.Warn($"Learn from me: the active model could not be read{(active is null ? string.Empty : $"; using '{active.Title}', the model of the last activated view")}", ex);
         }
 
         if (active is null)
@@ -286,8 +288,16 @@ public sealed class RevitActionRecorder : IUserActionRecorder, IDisposable
     private static Dictionary<long, RecordedObject> SelectionDescriptions(string drawing)
     {
         var result = new Dictionary<long, RecordedObject>();
-        if (RevitDrawingInteraction.Current?.CurrentSelection is { } selection && string.Equals(selection.DrawingTitle, drawing, StringComparison.Ordinal))
+
+        // The last non-empty selection too: Revit may report the cleared selection before the deletion's DocumentChanged.
+        var interaction = RevitDrawingInteraction.Current;
+        foreach (var selection in new[] { interaction?.LastNonEmptySelection, interaction?.CurrentSelection })
         {
+            if (selection is null || !string.Equals(selection.DrawingTitle, drawing, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             foreach (var item in selection.Items)
             {
                 if (long.TryParse(item.Handle, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))

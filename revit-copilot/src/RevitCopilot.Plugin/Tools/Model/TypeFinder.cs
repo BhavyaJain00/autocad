@@ -193,8 +193,24 @@ internal static class TypeFinder
         var fallback = doc.GetElement(doc.GetDefaultElementTypeId(ElementTypeGroup.WallType)) as WallType;
         if (thickness is not { } width)
         {
+            // The default type follows the last wall the user placed; a curtain or stacked default would make every
+            // wall a curtain wall (no doors / windows), so only a Basic default is used.
+            if (fallback is { Kind: WallKind.Basic })
+            {
+                return fallback;
+            }
+
+            if (basic.FirstOrDefault() is { } first)
+            {
+                if (fallback is not null)
+                {
+                    session.Note($"the default wall type '{Display(fallback)}' is a {fallback.Kind} wall, so the basic wall type '{Display(first)}' was used. Give family_type or thickness to choose.");
+                }
+
+                return first;
+            }
+
             return fallback
-                ?? basic.FirstOrDefault()
                 ?? throw item.Error("this model has no wall types. Load a project template with wall types (Default_I_ENU).");
         }
 
@@ -242,8 +258,23 @@ internal static class TypeFinder
         var fallback = doc.GetElement(doc.GetDefaultElementTypeId(ElementTypeGroup.RoofType)) as RoofType;
         if (thickness is not { } width)
         {
+            // A default without layers (e.g. Sloped Glazing) is skipped for a layered roof type.
+            if (fallback is not null && fallback.GetCompoundStructure() is not null)
+            {
+                return fallback;
+            }
+
+            if (layered.FirstOrDefault() is { } first)
+            {
+                if (fallback is not null)
+                {
+                    session.Note($"the default roof type '{Display(fallback)}' has no layers (e.g. sloped glazing), so the roof type '{Display(first)}' was used. Give family_type or thickness to choose.");
+                }
+
+                return first;
+            }
+
             return fallback
-                ?? layered.FirstOrDefault()
                 ?? throw item.Error("this model has no roof types. Load a project template with roof types.");
         }
 
@@ -415,11 +446,20 @@ internal static class TypeFinder
             ?? throw NotLoaded(item, kind);
         var widthParameter = width is null ? null : SizeParameter(baseSymbol, kind.Width);
         var heightParameter = height is null ? null : SizeParameter(baseSymbol, kind.Height);
-        if ((width is not null && widthParameter is null) || (height is not null && heightParameter is null))
+
+        // Each size goes where the family keeps it: a type parameter (match or duplicate a type of that size) or, when
+        // the type has none, the placed instance. The instance cannot set a type parameter.
+        var instanceWidth = widthParameter is null ? width : null;
+        var instanceHeight = heightParameter is null ? height : null;
+        if (instanceWidth is not null || instanceHeight is not null)
         {
-            // The family keeps its size per instance: place this type and size the instance.
-            session.Note($"family '{baseSymbol.FamilyName}' has no type size parameter; the size is set on the {kind.Label} itself.");
-            return new SymbolChoice(baseSymbol, width, height);
+            var which = instanceWidth is not null && instanceHeight is not null ? "size" : instanceWidth is not null ? "width" : kind.HeightField;
+            session.Note($"family '{baseSymbol.FamilyName}' has no type {which} parameter; the {which} is set on the {kind.Label} itself.");
+        }
+
+        if (widthParameter is null && heightParameter is null)
+        {
+            return new SymbolChoice(baseSymbol, instanceWidth, instanceHeight);
         }
 
         if (widthParameter is { IsReadOnly: true } || heightParameter is { IsReadOnly: true })
@@ -427,23 +467,36 @@ internal static class TypeFinder
             throw item.Error($"family '{baseSymbol.FamilyName}' computes its size by formula, so no new size can be made. Give family_type of an existing size (list_types), or another family.");
         }
 
+        var typeWidth = widthParameter is null ? null : width;
+        var typeHeight = heightParameter is null ? null : height;
+        var familyMatch = all.Where(s => s.Family.Id == baseSymbol.Family.Id)
+            .OrderBy(s => s.Id == baseSymbol.Id ? 0 : 1)
+            .FirstOrDefault(s => Matches(s, kind, typeWidth, typeHeight));
+        if (familyMatch is not null)
+        {
+            return new SymbolChoice(familyMatch, instanceWidth, instanceHeight);
+        }
+
         var newWidth = width ?? Size(baseSymbol, kind.Width) ?? 0;
         var newHeight = height ?? Size(baseSymbol, kind.Height) ?? 0;
         var siblings = all.Where(s => s.Family.Id == baseSymbol.Family.Id).Select(s => s.Name);
-        var name = UniqueName(siblings, $"{InchText(newWidth)} x {InchText(newHeight)}");
+        var typeName = typeWidth is not null && typeHeight is not null
+            ? $"{InchText(newWidth)} x {InchText(newHeight)}"
+            : typeWidth is not null ? $"{InchText(newWidth)} wide" : $"{InchText(newHeight)} {kind.HeightField}";
+        var name = UniqueName(siblings, typeName);
         var copy = (FamilySymbol)baseSymbol.Duplicate(name);
-        if (width is { } w && SizeParameter(copy, kind.Width) is { } wp)
+        if (typeWidth is { } w && SizeParameter(copy, kind.Width) is { } wp)
         {
             wp.Set(w);
         }
 
-        if (height is { } h && SizeParameter(copy, kind.Height) is { } hp)
+        if (typeHeight is { } h && SizeParameter(copy, kind.Height) is { } hp)
         {
             hp.Set(h);
         }
 
         session.Note($"{kind.Label} type '{Display(copy)}' ({RevitUnits.FeetInchText(newWidth)} x {RevitUnits.FeetInchText(newHeight)}) was created.");
-        return new SymbolChoice(copy, null, null);
+        return new SymbolChoice(copy, instanceWidth, instanceHeight);
     }
 
     /// <summary>

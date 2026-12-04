@@ -85,7 +85,7 @@ internal static class StairBuilder
         var stairType = TypeFinder.Stairs(session, item);
         var side = turnLeft ? 1.0 : -1.0;
         var lateral = new XYZ(-direction.Y, direction.X, 0) * side;
-        var z0 = baseLevel.Elevation;
+        var z0 = ModelSession.Z(baseLevel);
         var recorder = new FailureRecorder(session.Scope.FailuresPreprocessor);
         var built = new BuiltStair();
         try
@@ -171,39 +171,70 @@ internal static class StairBuilder
         Action<Transaction> body)
     {
         var doc = session.Doc;
-        using var scope = new StairsEditScope(doc, "AI Copilot: stair");
-        built.StairsId = scope.Start(baseLevel.Id, topLevel.Id);
-        using (var transaction = new Transaction(doc, "AI Copilot: stair runs"))
+        var scope = new StairsEditScope(doc, "AI Copilot: stair");
+        try
         {
-            var options = transaction.GetFailureHandlingOptions();
-            options.SetFailuresPreprocessor(recorder);
-            transaction.SetFailureHandlingOptions(options);
-            if (transaction.Start() != TransactionStatus.Started)
+            built.StairsId = scope.Start(baseLevel.Id, topLevel.Id);
+            using (var transaction = new Transaction(doc, "AI Copilot: stair runs"))
             {
-                throw item.Error("Revit did not allow editing the stair right now.");
+                var options = transaction.GetFailureHandlingOptions();
+                options.SetFailuresPreprocessor(recorder);
+                transaction.SetFailureHandlingOptions(options);
+                if (transaction.Start() != TransactionStatus.Started)
+                {
+                    throw item.Error("Revit did not allow editing the stair right now.");
+                }
+
+                var stairs = doc.GetElement(built.StairsId) as Stairs
+                    ?? throw item.Error("Revit did not create the stair element.");
+                if (stairType is not null && stairs.GetTypeId() != stairType.Id)
+                {
+                    stairs.ChangeTypeId(stairType.Id);
+                }
+
+                stairs.DesiredRisersNumber = risers;
+                stairs.ActualTreadDepth = tread;
+                doc.Regenerate();
+                body(transaction);
+                if (transaction.Commit() != TransactionStatus.Committed)
+                {
+                    throw item.Error("Revit rejected the stair's runs" + recorder.Describe() + " Check width, tread and risers.");
+                }
             }
 
-            var stairs = doc.GetElement(built.StairsId) as Stairs
-                ?? throw item.Error("Revit did not create the stair element.");
-            if (stairType is not null && stairs.GetTypeId() != stairType.Id)
+            scope.Commit(recorder);
+            if (recorder.Errors.Count > 0)
             {
-                stairs.ChangeTypeId(stairType.Id);
-            }
-
-            stairs.DesiredRisersNumber = risers;
-            stairs.ActualTreadDepth = tread;
-            doc.Regenerate();
-            body(transaction);
-            if (transaction.Commit() != TransactionStatus.Committed)
-            {
-                throw item.Error("Revit rejected the stair's runs" + recorder.Describe() + " Check width, tread and risers.");
+                throw item.Error("Revit rejected the stair" + recorder.Describe());
             }
         }
-
-        scope.Commit(recorder);
-        if (recorder.Errors.Count > 0)
+        catch
         {
-            throw item.Error("Revit rejected the stair" + recorder.Describe());
+            // Close the scope without letting a failure to close it hide the original error.
+            try
+            {
+                if (scope.IsValidObject && scope.IsActive)
+                {
+                    scope.Cancel();
+                }
+            }
+            catch (Exception cancelError)
+            {
+                session.Context.Warn("Could not cancel the stairs edit scope", cancelError);
+            }
+
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                scope.Dispose();
+            }
+            catch (Exception disposeError)
+            {
+                session.Context.Warn("Could not dispose the stairs edit scope", disposeError);
+            }
         }
     }
 

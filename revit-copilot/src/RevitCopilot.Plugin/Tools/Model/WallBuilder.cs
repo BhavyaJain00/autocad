@@ -139,7 +139,7 @@ internal static class WallBuilder
     private static Wall Create(ModelSession session, ItemArgs item, WallOptions options, XYZ from, XYZ to)
     {
         var doc = session.Doc;
-        var z = options.Level.Elevation;
+        var z = ModelSession.Z(options.Level);
         var line = Line.CreateBound(new XYZ(from.X, from.Y, z), new XYZ(to.X, to.Y, z));
         var height = options.Height ?? (options.TopLevel!.Elevation + options.TopOffset - (options.Level.Elevation + options.BaseOffset));
         var wall = Wall.Create(doc, line, options.Type.Id, options.Level.Id, height, options.BaseOffset, options.Flip, options.Structural)
@@ -154,23 +154,35 @@ internal static class WallBuilder
         if (options.LocationLine != WallLocationLine.WallCenterline)
         {
             // Revit keeps the wall where it is and moves its location line to the chosen face or core line; then put
-            // that line on the given points (moving the wall body beside them).
-            var parameter = wall.get_Parameter(BuiltInParameter.WALL_KEY_REF_PARAM);
-            if (parameter is null || parameter.IsReadOnly || !parameter.Set((int)options.LocationLine))
+            // that line on the given points (moving the wall body beside them). The wall's ends must not join while it
+            // moves (a joined neighbour, e.g. the previous wall of a chain, would be dragged off its points); they are
+            // allowed to join again once the wall is in place.
+            WallUtils.DisallowWallJoinAtEnd(wall, 0);
+            WallUtils.DisallowWallJoinAtEnd(wall, 1);
+            try
             {
-                session.Note("location_line could not be set on this wall type; the wall is centred on the line.");
-                return wall;
-            }
-
-            doc.Regenerate();
-            if (wall.Location is LocationCurve { Curve: Line current } location)
-            {
-                var cz = current.GetEndPoint(0).Z;
-                var wanted = Line.CreateBound(new XYZ(from.X, from.Y, cz), new XYZ(to.X, to.Y, cz));
-                if (!current.GetEndPoint(0).IsAlmostEqualTo(wanted.GetEndPoint(0)) || !current.GetEndPoint(1).IsAlmostEqualTo(wanted.GetEndPoint(1)))
+                var parameter = wall.get_Parameter(BuiltInParameter.WALL_KEY_REF_PARAM);
+                if (parameter is null || parameter.IsReadOnly || !parameter.Set((int)options.LocationLine))
                 {
-                    location.Curve = wanted;
+                    session.Note("location_line could not be set on this wall type; the wall is centred on the line.");
+                    return wall;
                 }
+
+                doc.Regenerate();
+                if (wall.Location is LocationCurve { Curve: Line current } location)
+                {
+                    var cz = current.GetEndPoint(0).Z;
+                    var wanted = Line.CreateBound(new XYZ(from.X, from.Y, cz), new XYZ(to.X, to.Y, cz));
+                    if (!current.GetEndPoint(0).IsAlmostEqualTo(wanted.GetEndPoint(0)) || !current.GetEndPoint(1).IsAlmostEqualTo(wanted.GetEndPoint(1)))
+                    {
+                        location.Curve = wanted;
+                    }
+                }
+            }
+            finally
+            {
+                WallUtils.AllowWallJoinAtEnd(wall, 0);
+                WallUtils.AllowWallJoinAtEnd(wall, 1);
             }
         }
 

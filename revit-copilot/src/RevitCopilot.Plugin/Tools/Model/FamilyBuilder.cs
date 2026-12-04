@@ -37,7 +37,7 @@ internal static class FamilyBuilder
             session.Note("no structural column type is loaded, so an architectural column was placed. load_family {\"search\":\"Concrete-Rectangular-Column\"} gives structural ones.");
         }
 
-        var point = new XYZ(at.X, at.Y, baseLevel.Elevation);
+        var point = new XYZ(at.X, at.Y, ModelSession.Z(baseLevel));
         var column = doc.Create.NewFamilyInstance(point, symbol, baseLevel, structural ? StructuralType.Column : StructuralType.NonStructural)
             ?? throw item.Error("Revit did not place the column.");
         session.Created(column.Id);
@@ -80,7 +80,7 @@ internal static class FamilyBuilder
         var kind = SymbolKind.Beam;
         var choice = TypeFinder.Symbol(session, item, kind);
         TypeFinder.Activate(doc, choice.Symbol);
-        var z = level.Elevation;
+        var z = ModelSession.Z(level);
         var line = Line.CreateBound(new XYZ(from.X, from.Y, z), new XYZ(to.X, to.Y, z));
         var beam = doc.Create.NewFamilyInstance(line, choice.Symbol, level, StructuralType.Beam)
             ?? throw item.Error("Revit did not place the beam.");
@@ -110,7 +110,7 @@ internal static class FamilyBuilder
         var offset = item.Length("offset");
         var host = item.Has("host") ? RevitIds.Get(doc, item.Node("host"), $"{item.Label}.host") : null;
         var placement = symbol.Family.FamilyPlacementType;
-        var point = new XYZ(at.X, at.Y, level.Elevation);
+        var point = new XYZ(at.X, at.Y, ModelSession.Z(level));
         var offsetDone = false;
         FamilyInstance? instance;
         string placedOn;
@@ -119,12 +119,20 @@ internal static class FamilyBuilder
             case FamilyPlacementType.ViewBased:
                 var view = session.AnnotationView(item);
                 instance = doc.Create.NewFamilyInstance(ModelSession.OnView(view, at), symbol, view);
-                placedOn = "view " + view.Name;
+                placedOn = "view " + ModelSession.ViewLabel(view);
                 offsetDone = true;
                 break;
             case FamilyPlacementType.OneLevelBasedHosted:
                 if (host is null)
                 {
+                    // Only wall-hosted families default to the nearest wall; floor / ceiling / roof-hosted ones need
+                    // their host given (a ceiling light near a wall must not go into the wall).
+                    if (HostingOf(symbol.Family) is { } hosting && hosting != FamilyHostingBehavior.Wall && hosting != FamilyHostingBehavior.None)
+                    {
+                        var hostWord = hosting.ToString().ToLowerInvariant();
+                        throw item.FieldError("host", $"family '{symbol.FamilyName}' is {hostWord}-hosted; give host (the element id of the {hostWord} to place it on).");
+                    }
+
                     try
                     {
                         host = session.NearestWall(item, at, level, HostedBuilder.SearchDistance);
@@ -135,13 +143,13 @@ internal static class FamilyBuilder
                     }
                 }
 
-                instance = doc.Create.NewFamilyInstance(new XYZ(at.X, at.Y, level.Elevation + (offset ?? 0)), symbol, host, level, StructuralType.NonStructural);
+                instance = doc.Create.NewFamilyInstance(new XYZ(at.X, at.Y, ModelSession.Z(level) + (offset ?? 0)), symbol, host, level, StructuralType.NonStructural);
                 placedOn = "host " + RevitIds.Text(host.Id);
                 break;
             case FamilyPlacementType.WorkPlaneBased:
                 if (host is not null)
                 {
-                    var face = NearestFace(host, new XYZ(at.X, at.Y, level.Elevation + (offset ?? 0)))
+                    var face = NearestFace(session, host, new XYZ(at.X, at.Y, ModelSession.Z(level) + (offset ?? 0)))
                         ?? throw item.FieldError("host", $"no face of element {RevitIds.Text(host.Id)} lies under or beside {RevitUnits.PointInput(at)} to place the family on.");
                     var direction = Math.Abs(face.Normal.Z) < 0.9 ? XYZ.BasisZ.CrossProduct(face.Normal).Normalize() : XYZ.BasisX;
                     instance = doc.Create.NewFamilyInstance(face.Reference, face.Point, direction, symbol);
@@ -198,6 +206,19 @@ internal static class FamilyBuilder
         }
 
         return new ItemOutcome([instance.Id], summary);
+    }
+
+    // The family's Host setting (wall, floor, ceiling, roof ...), or null when Revit does not report it.
+    private static FamilyHostingBehavior? HostingOf(Family family)
+    {
+        var parameter = family.get_Parameter(BuiltInParameter.FAMILY_HOSTING_BEHAVIOR);
+        if (parameter is not { HasValue: true, StorageType: StorageType.Integer })
+        {
+            return null;
+        }
+
+        var value = (FamilyHostingBehavior)parameter.AsInteger();
+        return Enum.IsDefined(value) ? value : null;
     }
 
     private static FamilyInstance? OnLevel(Document doc, FamilySymbol symbol, Level level, XYZ point)
@@ -266,13 +287,18 @@ internal static class FamilyBuilder
         }
     }
 
-    // The planar face of the host nearest to the point, preferring the faces things are placed on: a wall's sides, a
-    // floor's top, a ceiling's underside (else any face).
-    private static (Reference Reference, XYZ Point, XYZ Normal)? NearestFace(Element host, XYZ point)
+    // The planar face of the host nearest to the point, preferring the faces things are placed on: a wall's sides (not
+    // its end faces), a floor's top, a ceiling's underside (else any face). A point equally near both sides of a wall
+    // (e.g. on its centre line) goes on the exterior side, with a note.
+    private static (Reference Reference, XYZ Point, XYZ Normal)? NearestFace(ModelSession session, Element host, XYZ point)
     {
+        var exterior = host is Wall wall ? ModelSession.FlatUnit(wall.Orientation) : null;
+        var along = host is Wall { Location: LocationCurve { Curve: { } curve } } && curve.Project(new XYZ(point.X, point.Y, curve.GetEndPoint(0).Z)) is { } onCurve
+            ? ModelSession.FlatUnit(curve.ComputeDerivatives(onCurve.Parameter, false).BasisX)
+            : null;
         Func<XYZ, bool> preferred = host switch
         {
-            Wall => normal => Math.Abs(normal.Z) < 0.1,
+            Wall => normal => Math.Abs(normal.Z) < 0.1 && (along is null || Math.Abs(normal.DotProduct(along)) < 0.1),
             Floor => normal => normal.Z > 0.9,
             Ceiling => normal => normal.Z < -0.9,
             _ => _ => true,
@@ -281,6 +307,7 @@ internal static class FamilyBuilder
         (Reference Reference, XYZ Point, XYZ Normal)? bestAny = null;
         var bestDistance = double.MaxValue;
         var bestAnyDistance = double.MaxValue;
+        var tieAcrossWall = false;
         foreach (var solid in Solids(host.get_Geometry(new Options { ComputeReferences = true })))
         {
             foreach (Face face in solid.Faces)
@@ -297,12 +324,37 @@ internal static class FamilyBuilder
                     bestAny = candidate;
                 }
 
-                if (preferred(planar.FaceNormal) && projection.Distance < bestDistance)
+                if (!preferred(planar.FaceNormal))
                 {
+                    continue;
+                }
+
+                if (best is { } current && exterior is not null && Math.Abs(projection.Distance - bestDistance) <= ModelSession.Tolerance)
+                {
+                    // As near as the best so far: on a wall, keep the exterior-side face.
+                    if (planar.FaceNormal.DotProduct(current.Normal) < 0)
+                    {
+                        tieAcrossWall = true;
+                    }
+
+                    if (planar.FaceNormal.DotProduct(exterior) > current.Normal.DotProduct(exterior))
+                    {
+                        bestDistance = Math.Min(bestDistance, projection.Distance);
+                        best = candidate;
+                    }
+                }
+                else if (projection.Distance < bestDistance)
+                {
+                    tieAcrossWall = false;
                     bestDistance = projection.Distance;
                     best = candidate;
                 }
             }
+        }
+
+        if (tieAcrossWall && best is { } chosen)
+        {
+            session.Note($"'at' is equally near both faces of wall {RevitIds.Text(host.Id)}, so the family was placed on the face toward {ModelSession.Compass(chosen.Normal)} (the wall's exterior side). Move 'at' toward the other face to place it there.");
         }
 
         return best ?? bestAny;

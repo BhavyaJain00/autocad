@@ -78,20 +78,86 @@ public sealed partial class ToolRegistry
     public int Count => Tools.Count;
 
     /// <summary>The add-in's registry: every tool family in a fixed order.</summary>
-    public static ToolRegistry CreateDefault()
+    /// <exception cref="ArgumentException">Invalid, duplicate or reserved tool definitions.</exception>
+    public static ToolRegistry CreateDefault() => new(DefaultSpecs());
+
+    /// <summary>
+    /// The add-in's registry for start-up: a tool that fails <see cref="ToolDefinition.Lint"/>, uses a reserved name or
+    /// repeats a name is left out (listed in <paramref name="problems"/>) instead of failing the whole registry; a tool
+    /// family that throws while it registers is left out too.
+    /// </summary>
+    public static ToolRegistry CreateDefault(out IReadOnlyList<string> problems)
+    {
+        var found = new List<string>();
+        var specs = new List<ToolSpec>();
+        foreach (var (family, add) in Families())
+        {
+            var part = new List<ToolSpec>();
+            try
+            {
+                add(part);
+                specs.AddRange(part);
+            }
+            catch (Exception ex)
+            {
+                found.Add($"The {family} tools could not be registered: {ex.Message}");
+            }
+        }
+
+        var kept = new List<ToolSpec>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var spec in specs)
+        {
+            var name = spec.Definition.Name;
+            var lint = spec.Definition.Lint().ToList();
+            if (BridgeTools.ReservedNames.Contains(name))
+            {
+                lint.Add($"Tool name '{name}' is reserved for the MCP bridge.");
+            }
+
+            if (names.Contains(name))
+            {
+                lint.Add($"Tool '{name}' is defined twice.");
+            }
+
+            if (lint.Count > 0)
+            {
+                found.Add($"Tool '{name}' left out: {string.Join(" ", lint)}");
+                continue;
+            }
+
+            names.Add(name);
+            kept.Add(spec);
+        }
+
+        problems = found;
+        return new ToolRegistry(kept);
+    }
+
+    private static List<ToolSpec> DefaultSpecs()
     {
         var tools = new List<ToolSpec>();
-        AddInspectTools(tools);
-        AddModelTools(tools);
-        AddEditTools(tools);
-        AddViewTools(tools);
-        AddAccuracyTools(tools);
-        AddLearningTools(tools);
-        AddInteractionTools(tools);
-        AddRecoveryTools(tools);
-        AddServicesTools(tools);
-        return new ToolRegistry(tools);
+        foreach (var (_, add) in Families())
+        {
+            add(tools);
+        }
+
+        return tools;
     }
+
+    private static IEnumerable<(string Family, Action<List<ToolSpec>> Add)> Families() =>
+    [
+        // Lambdas, not method groups: a family without an implementation (partial method) cannot become a delegate.
+        ("inspection", t => AddInspectTools(t)),
+        ("model", t => AddModelTools(t)),
+        ("editing", t => AddEditTools(t)),
+        ("view", t => AddViewTools(t)),
+        ("accuracy", t => AddAccuracyTools(t)),
+        ("learning", t => AddLearningTools(t)),
+        ("interaction", t => AddInteractionTools(t)),
+        ("recovery", t => AddRecoveryTools(t)),
+        ("services", t => AddServicesTools(t)),
+    ];
 
     /// <summary>Looks a tool up by name.</summary>
     public bool TryGet(string name, out ToolSpec spec)

@@ -232,8 +232,9 @@ internal static class ServicesLegendWriter
             double y;
             if (_at is not null)
             {
-                x = _at.X;
-                y = _at.Y;
+                // Measured from the sheet's lower-left corner (the title block's), as the schema says.
+                x = minX + _at.X;
+                y = minY + _at.Y;
             }
             else
             {

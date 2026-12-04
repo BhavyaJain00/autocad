@@ -61,6 +61,15 @@ public static class DrawingDirectory
         }
     }
 
+    /// <summary>Forgets the model <paramref name="id"/> (it closed), and any other document that is no longer valid.</summary>
+    public static void Forget(string id)
+    {
+        lock (Gate)
+        {
+            Known.RemoveAll(k => !IsAlive(k.Document) || string.Equals(k.Id, id, StringComparison.Ordinal));
+        }
+    }
+
     /// <summary><paramref name="document"/> as a <see cref="DrawingRef"/>.</summary>
     public static DrawingRef Describe(Document document) => new(IdOf(document), Title(document));
 

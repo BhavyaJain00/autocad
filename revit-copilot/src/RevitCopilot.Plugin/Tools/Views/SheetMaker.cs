@@ -38,24 +38,36 @@ internal sealed class SheetMaker
     /// <summary>Ids of sheets, viewports and schedule instances created.</summary>
     public List<ElementId> Created { get; } = [];
 
-    /// <summary>Ids of views whose scale was changed to fit.</summary>
+    /// <summary>Ids of views whose scale was changed to fit, and of existing sheets that were renamed.</summary>
     public List<ElementId> Modified { get; } = [];
 
     private Document Doc => _scope.Document;
 
     /// <summary>
-    /// The sheet <paramref name="number"/>: the existing one (its name updated when given), or a new one with
-    /// <paramref name="titleBlock"/> (none = no title block).
+    /// The sheet <paramref name="number"/>: the existing one (renamed to <paramref name="name"/> when
+    /// <paramref name="rename"/>, reported in Modified and Notes), or a new one with <paramref name="titleBlock"/>
+    /// (none = no title block).
     /// </summary>
-    public (ViewSheet Sheet, bool Existed) Sheet(string number, string? name, FamilySymbol? titleBlock)
+    public (ViewSheet Sheet, bool Existed) Sheet(string number, string? name, FamilySymbol? titleBlock, bool rename = true)
     {
         var clean = ViewText.CleanName(number, "A-101");
         var existing = ViewLookup.Sheets(Doc).FirstOrDefault(s => string.Equals(s.SheetNumber, clean, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
         {
-            if (!string.IsNullOrWhiteSpace(name) && !string.Equals(existing.Name, name, StringComparison.Ordinal))
+            if (rename && !string.IsNullOrWhiteSpace(name))
             {
-                existing.Name = ViewText.CleanName(name, existing.Name);
+                var oldName = existing.Name;
+                var newName = ViewText.CleanName(name, oldName);
+                if (!string.Equals(oldName, newName, StringComparison.Ordinal))
+                {
+                    existing.Name = newName;
+                    if (!Modified.Contains(existing.Id))
+                    {
+                        Modified.Add(existing.Id);
+                    }
+
+                    Notes.Add($"Renamed sheet {existing.SheetNumber} from '{oldName}' to '{newName}'.");
+                }
             }
 
             return (existing, true);
@@ -104,7 +116,8 @@ internal sealed class SheetMaker
 
     /// <summary>
     /// Places <paramref name="entries"/> on <paramref name="sheet"/>; returns the placed items for the result. Views already
-    /// on another sheet are skipped with a note (a view can be on one sheet only; schedules on several).
+    /// on another sheet are skipped with a note (a view can be on one sheet only; schedules and legends on several, once
+    /// per sheet).
     /// </summary>
     public JsonArray Place(ViewSheet sheet, IReadOnlyList<SheetEntry> entries)
     {
@@ -140,17 +153,25 @@ internal sealed class SheetMaker
                     continue;
                 }
 
+                if (placedOn.TryGetValue(schedule.Id, out var scheduleSheets) && scheduleSheets.Any(s => s.Id == sheet.Id))
+                {
+                    Notes.Add($"'{view.Name}' is already on sheet {sheet.SheetNumber}.");
+                    continue;
+                }
+
                 var instance = ScheduleSheetInstance.Create(Doc, sheet.Id, schedule.Id, area.Origin);
                 Created.Add(instance.Id);
                 items.Add(new Placed(view, null, instance, entry.At));
                 continue;
             }
 
-            if (placedOn.TryGetValue(view.Id, out var sheets) && sheets.Count > 0)
+            // Legends may go on many sheets (once per sheet); any other view on one sheet only.
+            if (placedOn.TryGetValue(view.Id, out var sheets) && sheets.Count > 0 &&
+                (view.ViewType != ViewType.Legend || sheets.Any(s => s.Id == sheet.Id)))
             {
                 Notes.Add(sheets.Any(s => s.Id == sheet.Id)
                     ? $"'{view.Name}' is already on sheet {sheet.SheetNumber}."
-                    : $"'{view.Name}' is already on sheet {sheets[0].SheetNumber}; a view can be on one sheet only, so it was skipped (make another view with create_views to show it twice).");
+                    : $"'{view.Name}' is already on sheet {sheets[0].SheetNumber}; a view can be on one sheet only (schedules and legends excepted), so it was skipped (make another view with create_views to show it twice).");
                 continue;
             }
 

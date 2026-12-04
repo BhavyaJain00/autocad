@@ -294,8 +294,10 @@ internal static class PresentationStyler
 
         private void SetColors(View view)
         {
-            var solid = new FilteredElementCollector(_document).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>()
-                .FirstOrDefault(p => p.GetFillPattern() is { IsSolidFill: true });
+            // View overrides take drafting patterns only ("Fill pattern must be a drafting pattern").
+            var solid = FillPatternElement.GetFillPatternElementByName(_document, FillPatternTarget.Drafting, "<Solid fill>")
+                ?? new FilteredElementCollector(_document).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>()
+                    .FirstOrDefault(p => p.GetFillPattern() is { IsSolidFill: true, Target: FillPatternTarget.Drafting });
             if (solid is null)
             {
                 _notPossible.Add("The model has no solid fill pattern, so surface colours could not be set.");
@@ -333,8 +335,15 @@ internal static class PresentationStyler
                         continue;
                     }
 
-                    view.SetCategoryOverrides(category.Id, settings);
-                    applied.Add($"{category.Name} {shade}");
+                    try
+                    {
+                        view.SetCategoryOverrides(category.Id, settings);
+                        applied.Add($"{category.Name} {shade}");
+                    }
+                    catch (Exception ex) when (ex is Autodesk.Revit.Exceptions.ArgumentException or Autodesk.Revit.Exceptions.InvalidOperationException)
+                    {
+                        _notPossible.Add($"{category.Name}: {ex.Message}");
+                    }
                 }
                 else
                 {
@@ -348,8 +357,15 @@ internal static class PresentationStyler
                             continue;
                         }
 
-                        view.SetElementOverrides(id, settings);
-                        count++;
+                        try
+                        {
+                            view.SetElementOverrides(id, settings);
+                            count++;
+                        }
+                        catch (Exception ex) when (ex is Autodesk.Revit.Exceptions.ArgumentException or Autodesk.Revit.Exceptions.InvalidOperationException)
+                        {
+                            _notPossible.Add($"Element {value}: {ex.Message}");
+                        }
                     }
 
                     if (count > 0)

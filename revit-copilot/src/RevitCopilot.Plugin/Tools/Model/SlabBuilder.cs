@@ -23,7 +23,7 @@ internal static class SlabBuilder
         var level = session.LevelOf(item);
         var outline = ModelSession.OpenPolygon(item.Points("outline"));
         var holes = item.Polygons("holes").Select(ModelSession.OpenPolygon).ToList();
-        var loops = Loops(item, outline, holes, level.Elevation);
+        var loops = Loops(item, outline, holes, ModelSession.Z(level));
         var type = TypeFinder.Floor(session, item);
         var floor = Floor.Create(doc, loops, type.Id, level.Id)
             ?? throw item.Error("Revit did not create the floor. Check that the outline does not cross itself.");
@@ -56,7 +56,7 @@ internal static class SlabBuilder
         var level = session.LevelOf(item);
         var outline = ModelSession.OpenPolygon(item.Points("outline"));
         var holes = item.Polygons("holes").Select(ModelSession.OpenPolygon).ToList();
-        var loops = Loops(item, outline, holes, level.Elevation);
+        var loops = Loops(item, outline, holes, ModelSession.Z(level));
         var type = TypeFinder.Ceiling(session, item);
         var ceiling = Ceiling.Create(doc, loops, type.Id, level.Id)
             ?? throw item.Error("Revit did not create the ceiling. Check that the outline does not cross itself.");
@@ -114,7 +114,7 @@ internal static class SlabBuilder
         var overhang = item.Length("overhang") ?? 0;
         var footprint = overhang > 1e-9 ? Grow(outline, overhang) : outline;
         var curves = new CurveArray();
-        foreach (var line in ModelSession.Segments(item, "outline", footprint, closed: true, level.Elevation))
+        foreach (var line in ModelSession.Segments(item, "outline", footprint, closed: true, ModelSession.Z(level)))
         {
             curves.Append(line);
         }

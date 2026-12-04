@@ -32,6 +32,7 @@ public sealed class ResumeOfferEventArgs : EventArgs
 /// </summary>
 public static class ResumeMonitor
 {
+    private static readonly HashSet<string> ResumedSessions = new(StringComparer.OrdinalIgnoreCase);
     private static bool _started;
     private static UIControlledApplication? _application;
 
@@ -101,7 +102,7 @@ public static class ResumeMonitor
     public static ResumeInfo? Check(Document document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var offer = RecoveryJournal.FindUnfinished(document, otherSessionsOnly: true).FirstOrDefault();
+        var offer = RecoveryJournal.FindUnfinished(document, otherSessionsOnly: true).FirstOrDefault(o => !WasResumed(o.Session));
         if (offer is not null)
         {
             CopilotLog.Info($"Recovery: unfinished job found for {offer.DrawingTitle}: {offer.Summarize()}");
@@ -138,15 +139,42 @@ public static class ResumeMonitor
     }
 
     /// <summary>
+    /// The user clicked Resume on the card: the job is not offered again in this Revit session, but its journal stays
+    /// (not dismissed) so the AI's get_resume_info still finds it; a new plan (update_plan) retires it later. Any thread.
+    /// </summary>
+    public static void MarkResumed(string session)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(session);
+        lock (ResumedSessions)
+        {
+            ResumedSessions.Add(session);
+        }
+
+        if (CurrentOffer is { } offer && string.Equals(offer.Session, session, StringComparison.OrdinalIgnoreCase))
+        {
+            Publish(null, null);
+        }
+    }
+
+    /// <summary>True after <see cref="MarkResumed"/> for <paramref name="session"/> in this Revit session.</summary>
+    public static bool WasResumed(string session)
+    {
+        lock (ResumedSessions)
+        {
+            return ResumedSessions.Contains(session);
+        }
+    }
+
+    /// <summary>
     /// The message the panel sends to the chat when the user clicks "Resume" on the card: it makes the AI read the
-    /// journal and continue.
+    /// journal and continue (with the job's summary in case get_resume_info finds nothing).
     /// </summary>
     public static string ResumePrompt(ResumeInfo offer)
     {
         ArgumentNullException.ThrowIfNull(offer);
         var job = offer.PlanTitle is { Length: > 0 } title ? $"'{title}'" : "the modelling job";
         return $"Resume {job} on {offer.DrawingTitle ?? "this model"} where it stopped. Call get_resume_info first, check the model, " +
-               "then continue with what remains.";
+               "then continue with what remains. The job as recorded: " + offer.Summarize();
     }
 
     private static void OnDocumentOpened(object? sender, DocumentOpenedEventArgs e)

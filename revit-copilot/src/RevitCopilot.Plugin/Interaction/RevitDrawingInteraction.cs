@@ -50,7 +50,11 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
     private readonly Dispatcher _ui;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, long[]> _lastSelection = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long[]> _applied = new(StringComparer.Ordinal);
+    private bool _applyingSelection;
     private SelectionSnapshot? _selection;
+    private SelectionSnapshot? _lastNonEmpty;
+    private DrawingRef? _activeDrawing;
     private string? _selectionDrawingId;
     private PickInProgress? _activePick;
     private volatile string? _cancelReason;
@@ -85,6 +89,18 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
 
     /// <inheritdoc />
     public SelectionSnapshot? CurrentSelection => _selection;
+
+    /// <summary>
+    /// The last non-empty selection snapshot (any model; compare <see cref="SelectionSnapshot.DrawingTitle"/>). Kept when the
+    /// selection is cleared, so a delete is still described when Revit reports the cleared selection first.
+    /// </summary>
+    public SelectionSnapshot? LastNonEmptySelection => Volatile.Read(ref _lastNonEmpty);
+
+    /// <summary>
+    /// The model of the last activated view, as seen in Revit's ViewActivated event (API context), or null. For callers
+    /// outside an API context that must not read <c>ActiveUIDocument</c> themselves.
+    /// </summary>
+    public DrawingRef? LastActiveDrawing => Volatile.Read(ref _activeDrawing);
 
     /// <inheritdoc />
     public PickInProgress? ActivePick => _activePick;
@@ -165,10 +181,30 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
     {
         ArgumentNullException.ThrowIfNull(uiDocument);
         ArgumentNullException.ThrowIfNull(ids);
-        uiDocument.Selection.SetElementIds(ids);
-        if (ids.Count > 0)
+
+        // The AI's highlight is not the user's selection: get_selection "last" must keep the user's own. Revit raises
+        // SelectionChanged for SetElementIds (now or later), so mark the ids and skip remembering that echo.
+        var drawingId = DrawingDirectory.IdOf(uiDocument.Document);
+        lock (_gate)
         {
-            Remember(uiDocument.Document, ids);
+            if (ids.Count > 0)
+            {
+                _applied[drawingId] = [.. ids.Select(id => id.Value)];
+            }
+            else
+            {
+                _applied.Remove(drawingId);
+            }
+        }
+
+        _applyingSelection = true;
+        try
+        {
+            uiDocument.Selection.SetElementIds(ids);
+        }
+        finally
+        {
+            _applyingSelection = false;
         }
 
         // Revit raises SelectionChanged for this too; describe it now in case it does not.
@@ -237,6 +273,11 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
             var points = new List<PickedPoint>();
             _cancelReason = null;
 
+            // Read before the pick: switching views or closing the model also ends it, and the view may be gone then.
+            var viewId = view.Id;
+            var viewName = view.Name;
+            var documentId = DrawingDirectory.IdOf(document);
+
             // Read here, on the main thread: the time limit presses Esc from a pool thread.
             _pickWindow = _revit.MainWindowHandle;
             if (_pickWindow == IntPtr.Zero)
@@ -250,6 +291,9 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
             limit.CancelAfter(request.Timeout);
             using var registration = limit.Token.Register(() => RequestCancel(cancellationToken.IsCancellationRequested ? "Cancelled." : "timeout"));
             string? failure = null;
+
+            // PickPoint runs a modal loop: work posted meanwhile on the UI thread must queue, not run inline in the pick.
+            using var modal = RevitDispatcher.Current?.EnterModal();
             try
             {
                 while (points.Count < request.MaxPoints && _cancelReason is null)
@@ -261,8 +305,8 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
                     }
                     catch (Autodesk.Revit.Exceptions.OperationCanceledException)
                     {
-                        // Esc (by the user, the time limit or Cancel), or the user switched views.
-                        _cancelReason ??= "Esc";
+                        // Esc (by the user, the time limit or Cancel), or the user switched views / closed the model.
+                        _cancelReason ??= LeftTheView(app, documentId, viewId) ? "view" : "Esc";
                         break;
                     }
 
@@ -278,7 +322,7 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
             catch (Autodesk.Revit.Exceptions.InvalidOperationException ex)
             {
                 CopilotLog.Warn("Pick point: Revit refused to prompt", ex);
-                failure = $"Revit could not ask for a point in '{view.Name}' ({ex.Message}). Ask the user to open a floor plan, or set a work plane (Architecture > Work Plane > Set), then try again.";
+                failure = $"Revit could not ask for a point in '{viewName}' ({ex.Message}). Ask the user to open a floor plan, or set a work plane (Architecture > Work Plane > Set), then try again.";
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException ex)
             {
@@ -297,7 +341,7 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
                     Status = PickStatus.Picked,
                     Points = points,
                     DrawingTitle = title,
-                    Message = points.Count == 1 ? $"The user clicked 1 point in {title} ({view.Name})." : $"The user clicked {points.Count} points in {title} ({view.Name}).",
+                    Message = points.Count == 1 ? $"The user clicked 1 point in {title} ({viewName})." : $"The user clicked {points.Count} points in {title} ({viewName}).",
                 };
             }
 
@@ -306,13 +350,36 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
                 return PickResult.Fail(failure) with { DrawingTitle = title };
             }
 
-            return _cancelReason == "timeout"
-                ? new PickResult { Status = PickStatus.TimedOut, DrawingTitle = title, Message = $"Nobody clicked within {request.Timeout.TotalSeconds:0} s." }
-                : new PickResult { Status = PickStatus.Cancelled, DrawingTitle = title, Message = "The user pressed Esc (no point was picked)." };
+            return _cancelReason switch
+            {
+                "timeout" => new PickResult { Status = PickStatus.TimedOut, DrawingTitle = title, Message = $"Nobody clicked within {request.Timeout.TotalSeconds:0} s." },
+                // Failed, not Cancelled: the AI may ask again once the user is back in a view to click in.
+                "view" => new PickResult { Status = PickStatus.Failed, DrawingTitle = title, Message =$"The pick ended because the user switched views (or models) away from '{viewName}'; ask again once they are in the view to click in." },
+                _ => new PickResult { Status = PickStatus.Cancelled, DrawingTitle = title, Message = "The user pressed Esc (no point was picked)." },
+            };
         }
         finally
         {
             Volatile.Write(ref _picking, 0);
+        }
+    }
+
+    // After PickPoint was cancelled: true when the active model or view is no longer the one the pick ran in.
+    private static bool LeftTheView(UIApplication app, string documentId, ElementId viewId)
+    {
+        try
+        {
+            if (app.ActiveUIDocument is not { } active)
+            {
+                return true;
+            }
+
+            return !string.Equals(DrawingDirectory.IdOf(active.Document), documentId, StringComparison.Ordinal)
+                || active.ActiveView?.Id != viewId;
+        }
+        catch (Exception ex) when (ex is Autodesk.Revit.Exceptions.ApplicationException or InvalidOperationException)
+        {
+            return true;
         }
     }
 
@@ -428,7 +495,11 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
                 return;
             }
 
-            Remember(document, ids);
+            if (!_applyingSelection && !IsAppliedEcho(document, ids))
+            {
+                Remember(document, ids);
+            }
+
             Refresh(document, ids);
         }
         catch (Exception ex)
@@ -446,6 +517,11 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
 
         try
         {
+            if (e.CurrentActiveView?.Document is { IsLinked: false } activated)
+            {
+                Volatile.Write(ref _activeDrawing, DrawingDirectory.Describe(activated));
+            }
+
             // Another model became active: its selection is the one to show.
             if (e.CurrentActiveView?.Document is { IsLinked: false } document
                 && !string.Equals(DrawingDirectory.IdOf(document), _selectionDrawingId, StringComparison.Ordinal))
@@ -472,6 +548,17 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
             lock (_gate)
             {
                 _lastSelection.Remove(id);
+                _applied.Remove(id);
+            }
+
+            if (string.Equals(Volatile.Read(ref _activeDrawing)?.Id, id, StringComparison.Ordinal))
+            {
+                Volatile.Write(ref _activeDrawing, null);
+            }
+
+            if (string.Equals(Volatile.Read(ref _lastNonEmpty)?.DrawingTitle, DrawingDirectory.Title(document), StringComparison.Ordinal))
+            {
+                Volatile.Write(ref _lastNonEmpty, null);
             }
 
             if (string.Equals(id, _selectionDrawingId, StringComparison.Ordinal))
@@ -495,6 +582,28 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
         }
 
         SetSelection(Describe(document, ids), drawingId);
+    }
+
+    // True when ids are exactly what select_elements last set in this model (Revit's echo of SetElementIds). Any other
+    // selection ends the mark, so the user's own later selection of the same elements is remembered again.
+    private bool IsAppliedEcho(Document document, ICollection<ElementId> ids)
+    {
+        var drawingId = DrawingDirectory.IdOf(document);
+        lock (_gate)
+        {
+            if (!_applied.TryGetValue(drawingId, out var applied))
+            {
+                return false;
+            }
+
+            var same = applied.Length == ids.Count && new HashSet<long>(applied).SetEquals(ids.Select(id => id.Value));
+            if (!same)
+            {
+                _applied.Remove(drawingId);
+            }
+
+            return same;
+        }
     }
 
     private void Remember(Document document, ICollection<ElementId> ids)
@@ -530,6 +639,11 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
     private void SetSelection(SelectionSnapshot? selection, string? drawingId)
     {
         _selectionDrawingId = drawingId;
+        if (selection is { IsEmpty: false })
+        {
+            Volatile.Write(ref _lastNonEmpty, selection);
+        }
+
         if (selection?.Key == _selection?.Key)
         {
             return;

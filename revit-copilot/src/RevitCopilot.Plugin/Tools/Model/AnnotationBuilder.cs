@@ -37,7 +37,7 @@ internal static class AnnotationBuilder
         var plane = SketchPlane.Create(doc, level.Id);
         var ids = new List<ElementId>();
         var length = 0.0;
-        foreach (var line in ModelSession.Segments(item, field, points, closed, level.Elevation))
+        foreach (var line in ModelSession.Segments(item, field, points, closed, ModelSession.Z(level)))
         {
             var curve = doc.Create.NewModelCurve(line, plane)
                 ?? throw item.Error("Revit did not create the model line.");
@@ -67,7 +67,7 @@ internal static class AnnotationBuilder
             length += line.Length;
         }
 
-        return new ItemOutcome(ids, LineSummary(ids.Count, length, points, "view", view.Name));
+        return new ItemOutcome(ids, LineSummary(ids.Count, length, points, "view", ModelSession.ViewLabel(view)));
     }
 
     /// <summary>A text note in a plan or drafting view (default: the active view).</summary>
@@ -84,7 +84,7 @@ internal static class AnnotationBuilder
         var summary = new JsonObject
         {
             ["text"] = text.Length <= SummaryTextLength ? text : text[..(SummaryTextLength - 3)] + "...",
-            ["view"] = view.Name,
+            ["view"] = ModelSession.ViewLabel(view),
             ["at"] = RevitUnits.Point(at),
             ["textType"] = type.Name,
         };

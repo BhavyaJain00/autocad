@@ -9,7 +9,21 @@ namespace RevitCopilot.Plugin.QuickAsk;
 /// <summary>The outcome of Quick Ask's Undo.</summary>
 /// <param name="Success">True when every drawing step of the request was taken back.</param>
 /// <param name="Message">What happened (shown when it failed).</param>
-public sealed record QuickAskUndoResult(bool Success, string Message);
+/// <param name="Undone">Drawing steps actually taken back (0 when unknown or none).</param>
+/// <param name="ChatNote">What the chat's AI is told before its next Quick Ask turn (what was undone), or null.</param>
+public sealed record QuickAskUndoResult(bool Success, string Message, int Undone = 0, string? ChatNote = null);
+
+/// <summary>A point in a model's undo history: the newest step recorded there when it was taken.</summary>
+/// <param name="DrawingId">The model (DrawingDirectory id).</param>
+/// <param name="Serial">The newest recorded step's number (0 when none).</param>
+public sealed record QuickAskUndoMark(string DrawingId, long Serial);
+
+/// <summary>What Quick Ask's Undo takes back.</summary>
+/// <param name="Calls">The request's drawing steps as the bubble counted them.</param>
+/// <param name="Start">The model's undo history when the request started (null when unknown: then the last
+/// <paramref name="Calls"/> copilot steps are undone).</param>
+/// <param name="End">The model's undo history when the request ended (null when unknown).</param>
+public sealed record QuickAskUndoRequest(int Calls, QuickAskUndoMark? Start, QuickAskUndoMark? End);
 
 /// <summary>
 /// What Quick Ask needs from Revit and the panel (implemented inside Revit by <see cref="RevitQuickAskHost"/>; tests
@@ -38,8 +52,14 @@ public interface IQuickAskHost
     /// <summary>Shows the side panel on <paramref name="chat"/> (Open chat, or a question waiting there).</summary>
     void ShowChat(ChatViewModel chat);
 
-    /// <summary>Takes back the last <paramref name="calls"/> run_commands calls of <paramref name="chat"/> in its drawing.</summary>
-    Task<QuickAskUndoResult> UndoAsync(ChatViewModel chat, int calls, CancellationToken cancellationToken);
+    /// <summary>The undo history of <paramref name="chat"/>'s model now (null when unknown).</summary>
+    QuickAskUndoMark? MarkUndo(ChatViewModel chat);
+
+    /// <summary>The copilot steps made between two marks that are still on the model's Undo list (null when unknown).</summary>
+    int? CountUndoSteps(QuickAskUndoMark start, QuickAskUndoMark end);
+
+    /// <summary>Takes back the drawing steps of a request of <paramref name="chat"/> in its model.</summary>
+    Task<QuickAskUndoResult> UndoAsync(ChatViewModel chat, QuickAskUndoRequest request, CancellationToken cancellationToken);
 
     /// <summary>Gives the keyboard back to the drawing (after the box closes).</summary>
     void ReturnFocusToDrawing();
@@ -180,6 +200,9 @@ public sealed class QuickAskController : ObservableObject, IDisposable
     /// <summary>Closes the box (the typed text is dropped; the mic stops) and gives the keyboard back to the drawing.</summary>
     public void CloseBox() => CloseBox(returnFocus: true);
 
+    /// <summary>Closes the box after the user clicked another window: the clicked window keeps the activation.</summary>
+    public void CloseBoxAfterClickAway() => CloseBox(returnFocus: false);
+
     /// <summary>
     /// Sends <paramref name="text"/> as a Quick Ask now (the command-line version, -AI): with the cursor point and the
     /// selection of this moment. False when nothing could be sent (the bubble says why).
@@ -241,10 +264,13 @@ public sealed class QuickAskController : ObservableObject, IDisposable
             return false;
         }
 
+        // What a Quick Ask Undo took back since this chat's last request (its AI still knows those element ids).
+        var note = Status.PeekChatNote(chat);
+        var sentText = note is null ? message.SentText : note + "\n\n" + message.SentText;
         QuickAskDelivery delivery;
         try
         {
-            delivery = chat.SendQuickAsk(message.DisplayText, message.SentText, message.SelectionNote);
+            delivery = chat.SendQuickAsk(message.DisplayText, sentText, message.SelectionNote);
         }
         catch (Exception ex)
         {
@@ -257,6 +283,11 @@ public sealed class QuickAskController : ObservableObject, IDisposable
         {
             Status.ShowProblem("That chat already has many requests waiting. Open it to see them.", chat);
             return false;
+        }
+
+        if (note is not null)
+        {
+            Status.ClearChatNote(chat);
         }
 
         CopilotLog.Info($"Quick Ask sent to chat '{chat.Title}' ({chat.DrawingTitle}): {delivery}.");

@@ -208,10 +208,10 @@ internal sealed class ViewFactory
             hidden: false,
             Notes);
 
-        // Look at the building from above its roof.
+        // Look at the building from above its roof (ProjectElevation: the same Z as the model geometry).
         var levels = ViewLookup.Levels(Doc);
-        var top = Math.Max(levels.Count > 0 ? levels[^1].Elevation : level.Elevation, ViewLookup.BuildingBox(Doc)?.Max.Z ?? level.Elevation);
-        var above = Math.Max(20.0, top - level.Elevation + 15.0);
+        var top = Math.Max(levels.Count > 0 ? levels[^1].ProjectElevation : level.ProjectElevation, ViewLookup.BuildingBox(Doc)?.Max.Z ?? level.ProjectElevation);
+        var above = Math.Max(20.0, top - level.ProjectElevation + 15.0);
         try
         {
             var range = view.GetViewRange();
@@ -378,7 +378,7 @@ internal sealed class ViewFactory
             type = Doc.GetElement(parent.GetTypeId()) as ViewFamilyType ?? ViewLookup.ViewFamilyType(Doc, ViewFamily.Detail);
         }
 
-        var z = parent.GenLevel?.Elevation ?? 0;
+        var z = parent.GenLevel?.ProjectElevation ?? 0;
         var a = parent is ViewPlan ? new XYZ(Math.Min(min.X, max.X), Math.Min(min.Y, max.Y), z) : min;
         var b = parent is ViewPlan ? new XYZ(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), z) : max;
         var view = ViewSection.CreateCallout(Doc, parent.Id, type.Id, a, b);
@@ -394,7 +394,7 @@ internal sealed class ViewFactory
         if (perspective && ViewLookup.BuildingBox(Doc) is { } box)
         {
             var size = Math.Max(box.Max.X - box.Min.X, box.Max.Y - box.Min.Y);
-            var ground = ViewLookup.GroundLevel(Doc)?.Elevation ?? box.Min.Z;
+            var ground = ViewLookup.GroundLevel(Doc)?.ProjectElevation ?? box.Min.Z;
             var eye = new XYZ(box.Max.X + size, box.Min.Y - size, ground + 5.5);
             var target = new XYZ((box.Min.X + box.Max.X) / 2, (box.Min.Y + box.Max.Y) / 2, (box.Min.Z + box.Max.Z) / 2);
             var forward = (target - eye).Normalize();
@@ -403,6 +403,11 @@ internal sealed class ViewFactory
             try
             {
                 view.SetOrientation(new ViewOrientation3D(eye, up, forward));
+                if (view.CanSaveOrientation())
+                {
+                    // SetOrientation is temporary; saved = the camera used when the model is opened again.
+                    view.SaveOrientation();
+                }
             }
             catch (Exception ex) when (ViewLookup.IsRevitError(ex))
             {
@@ -604,6 +609,7 @@ internal sealed class ViewFactory
             .Where(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && !v.IsCallout)
             .OrderBy(v => v.GenLevel?.Id == ground.Id ? 0 : 1)
             .ThenBy(v => v.CropBoxActive ? 1 : 0)
+            .ThenBy(v => v.Name.Contains("LAYOUT", StringComparison.OrdinalIgnoreCase) || v.Name.Contains("SITE", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
             .ToList();
         var host = plans.FirstOrDefault();
         if (host is not null)
@@ -675,6 +681,11 @@ internal sealed class ViewFactory
         try
         {
             var crop = view.CropBox;
+            if (crop is null)
+            {
+                return;
+            }
+
             var inverse = crop.Transform.Inverse;
             var local = Corners(box, bottom, top).Select(p => inverse.OfPoint(p)).ToList();
             var minZ = Math.Min(crop.Min.Z, local.Min(p => p.Z) - 5.0);
@@ -696,10 +707,10 @@ internal sealed class ViewFactory
     {
         var levels = ViewLookup.Levels(Doc);
         var box = ViewLookup.BuildingBox(Doc);
-        var lowest = Math.Min(levels.Count > 0 ? levels[0].Elevation : 0, box?.Min.Z ?? double.MaxValue);
-        var highest = Math.Max(levels.Count > 0 ? levels[^1].Elevation : 10, box?.Max.Z ?? double.MinValue);
+        var lowest = Math.Min(levels.Count > 0 ? levels[0].ProjectElevation : 0, box?.Min.Z ?? double.MaxValue);
+        var highest = Math.Max(levels.Count > 0 ? levels[^1].ProjectElevation : 10, box?.Max.Z ?? double.MinValue);
         var bottom = lowest - 4.0;
-        var ground = ViewLookup.GroundLevel(Doc)?.Elevation ?? 0;
+        var ground = ViewLookup.GroundLevel(Doc)?.ProjectElevation ?? 0;
         var top = height is { } h && h > 1 ? ground + h : highest + 5.0;
         return (bottom, Math.Max(top, bottom + 5.0));
     }

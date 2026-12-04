@@ -25,6 +25,9 @@ internal static class CopilotUndo
     /// <summary>Most steps one call undoes.</summary>
     public const int MaxSteps = 100;
 
+    /// <summary>After <see cref="StepTimeout"/>, how long to wait more for Revit to go idle (a slow Undo still finishing).</summary>
+    public static readonly TimeSpan LateTimeout = TimeSpan.FromMinutes(2);
+
     /// <summary>The chat's model as the undo loop needs it.</summary>
     /// <param name="DrawingId">Its <see cref="DrawingDirectory"/> id.</param>
     /// <param name="Title">Its file name or title.</param>
@@ -71,17 +74,28 @@ internal static class CopilotUndo
     /// <paramref name="check"/> (optional, API context) may stop the run with a reason (e.g. the checkpoint is reached).
     /// </summary>
     /// <exception cref="ToolException">The model is not the active one, was closed, or Revit does not allow Undo now (before any step).</exception>
+    public static Task<Outcome> UndoAsync(
+        ToolContext context,
+        Target target,
+        int count,
+        Func<UndoHistorySnapshot, string?>? check,
+        CancellationToken cancellationToken) =>
+        UndoAsync(context, target, count, check, MaxSteps, cancellationToken);
+
+    /// <summary>As above, with at most <paramref name="maxSteps"/> steps (instead of <see cref="MaxSteps"/>).</summary>
+    /// <exception cref="ToolException">The model is not the active one, was closed, or Revit does not allow Undo now (before any step).</exception>
     public static async Task<Outcome> UndoAsync(
         ToolContext context,
         Target target,
         int count,
         Func<UndoHistorySnapshot, string?>? check,
+        int maxSteps,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(target);
         var outcome = new Outcome();
-        count = Math.Clamp(count, 1, MaxSteps);
+        count = Math.Clamp(count, 1, Math.Max(1, maxSteps));
         if (!UndoHistory.IsAttached)
         {
             UndoHistory.Attach(context.Revisions);
@@ -90,7 +104,7 @@ internal static class CopilotUndo
         for (var i = 0; i < count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var waiter = new ChangeWaiter(context.Revisions, target.DrawingId, UndoOperation.TransactionUndone);
+            using var waiter = new ChangeWaiter(context, target.DrawingId, UndoOperation.TransactionUndone);
             Decision decision;
             try
             {
@@ -110,34 +124,37 @@ internal static class CopilotUndo
                 break;
             }
 
-            var change = await waiter.WaitAsync(StepTimeout, cancellationToken).ConfigureAwait(false);
+            var change = await waiter.WaitAsync(StepTimeout, cancellationToken).ConfigureAwait(false)
+                ?? await LateChangeAsync(context, waiter, cancellationToken).ConfigureAwait(false);
             if (change is null)
             {
                 outcome.StoppedBecause =
-                    $"Revit did not carry out Undo within {StepTimeout.TotalSeconds:0} s (a dialog or an edit mode may be in the way). " +
-                    "If Revit still runs it later, that step will be undone then; check the model (get_model_info / list_elements).";
+                    $"Revit did not carry out Undo (waited {StepTimeout.TotalSeconds:0} s, then until Revit was idle; a dialog or an edit mode may be in the way). " +
+                    "If Revit still runs it later, that step will be undone then: check the model (get_model_info / list_elements) before calling undo again.";
                 context.Warn($"Undo of {decision.Expected.Describe()} timed out.");
                 break;
             }
 
+            // Only the expected step counts: another copilot step (e.g. a write of another chat that committed in the
+            // meantime) undone instead is put back below.
             var expected = decision.Expected;
-            var ours = change.ByCopilot || change.TransactionNames.Count == 0 || change.TransactionNames.All(expected.Names.Contains);
+            var ours = change.TransactionNames.Count == 0 || change.TransactionNames.Any(expected.Names.Contains);
             if (ours)
             {
                 outcome.Steps.Add(new Undone(expected, change));
                 context.Log($"Undid {expected.Describe()} in {target.Title}.");
-                await IdleAsync(context, cancellationToken).ConfigureAwait(false);
+                await waiter.IdleAsync().ConfigureAwait(false);
                 continue;
             }
 
             // Revit undid something else than the copilot's step (its Undo list did not match the record): put it back.
             var undoneNames = string.Join(", ", change.TransactionNames);
             context.Warn($"Undo removed '{undoneNames}' instead of {expected.Describe()}; redoing it.");
-            await IdleAsync(context, cancellationToken).ConfigureAwait(false);
-            var redone = await RedoAsync(context, target, cancellationToken).ConfigureAwait(false);
+            var redone = await RecoverAsync(context, target, waiter).ConfigureAwait(false);
+            var what = change.ByCopilot ? $"another copilot step '{undoneNames}' (made in the meantime)" : $"'{undoneNames}'";
             outcome.Notes.Add(redone
-                ? $"Revit's Undo removed '{undoneNames}' (not the copilot's step {expected.Describe()}); it was redone at once, so nothing of it was lost."
-                : $"Revit's Undo removed '{undoneNames}' (not the copilot's step {expected.Describe()}) and the copilot could NOT redo it: ask the user to press Redo (Ctrl+Y) in Revit once.");
+                ? $"Revit's Undo removed {what}, not the expected step {expected.Describe()}; it was redone at once, so nothing of it was lost."
+                : $"Revit's Undo removed {what}, not the expected step {expected.Describe()}, and the copilot could NOT redo it: ask the user to press Redo (Ctrl+Y) in Revit once.");
             outcome.StoppedBecause = "Revit's Undo list did not match what the copilot recorded, so it stopped to stay safe.";
             break;
         }
@@ -148,7 +165,7 @@ internal static class CopilotUndo
     /// <summary>Redoes the last undone step of <paramref name="target"/> (Revit's Redo). True when Revit reported it.</summary>
     public static async Task<bool> RedoAsync(ToolContext context, Target target, CancellationToken cancellationToken)
     {
-        using var waiter = new ChangeWaiter(context.Revisions, target.DrawingId, UndoOperation.TransactionRedone);
+        using var waiter = new ChangeWaiter(context, target.DrawingId, UndoOperation.TransactionRedone);
         try
         {
             await context.InvokeAsync(
@@ -169,7 +186,7 @@ internal static class CopilotUndo
         var change = await waiter.WaitAsync(StepTimeout, cancellationToken).ConfigureAwait(false);
         if (change is not null)
         {
-            await IdleAsync(context, cancellationToken).ConfigureAwait(false);
+            await waiter.IdleAsync().ConfigureAwait(false);
         }
 
         return change is not null;
@@ -210,6 +227,15 @@ internal static class CopilotUndo
         if (check?.Invoke(history) is { } reason)
         {
             return new Decision(null, reason, null);
+        }
+
+        if (history.TopUncertain)
+        {
+            return new Decision(
+                null,
+                $"The copilot's record of the Undo list of '{target.Title}' is out of step with Revit's (an earlier undo or redo did not match), so it does not undo this older step to stay safe. " +
+                "Check the model (list_elements, capture_view); the user can use Revit's own Undo / Redo.",
+                null);
         }
 
         if (!top.ByCopilot)
@@ -261,18 +287,37 @@ internal static class CopilotUndo
         }
     }
 
-    // Lets Revit finish the posted command before the next one is posted (best effort).
-    private static async Task IdleAsync(ToolContext context, CancellationToken cancellationToken)
+    // After StepTimeout: a slow Undo may still be running. Waits until Revit is idle again (the posted command has run),
+    // then looks once more for its change. Null when Revit did not go idle in LateTimeout or nothing was undone.
+    private static async Task<ModelChange?> LateChangeAsync(ToolContext context, ChangeWaiter waiter, CancellationToken cancellationToken)
     {
         try
         {
-            await context.Dispatcher.NextIdleAsync(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+            await context.Dispatcher.NextIdleAsync(LateTimeout, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            // The next item waits for Revit anyway.
+            return null;
+        }
+
+        return await waiter.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+    }
+
+    // Puts back a step undone by mistake. Never cancelled and never throws: restoring the user's work must not be skipped.
+    private static async Task<bool> RecoverAsync(ToolContext context, Target target, ChangeWaiter undone)
+    {
+        try
+        {
+            await undone.IdleAsync().ConfigureAwait(false);
+            return await RedoAsync(context, target, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            context.Warn("Redo after a wrong undo failed", ex);
+            return false;
         }
     }
+
 
     private sealed record Decision(UndoStep? Expected, string? Reason, UndoStep? Blocker);
 
@@ -280,12 +325,17 @@ internal static class CopilotUndo
     private sealed class ChangeWaiter : IDisposable
     {
         private readonly RevisionTracker _tracker;
+        private readonly RevitDispatcher _dispatcher;
         private readonly string _drawingId;
         private readonly UndoOperation _operation;
         private readonly TaskCompletionSource<ModelChange> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ChangeWaiter(RevisionTracker tracker, string drawingId, UndoOperation operation)
+        private Task? _idle;
+
+        public ChangeWaiter(ToolContext context, string drawingId, UndoOperation operation)
         {
+            var tracker = context.Revisions;
+            _dispatcher = context.Dispatcher;
             _tracker = tracker;
             _drawingId = drawingId;
             _operation = operation;
@@ -307,11 +357,35 @@ internal static class CopilotUndo
 
         public void Dispose() => _tracker.Changed -= OnChanged;
 
+        /// <summary>
+        /// Waits (best effort, at most 3 s) for the Idling after the change: armed on the main thread when the change was
+        /// reported, so it is not missed.
+        /// </summary>
+        public async Task IdleAsync()
+        {
+            if (Volatile.Read(ref _idle) is not { } idle)
+            {
+                return;
+            }
+
+            try
+            {
+                await idle.ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // The next item waits for Revit anyway.
+            }
+        }
+
         private void OnChanged(object? sender, ModelChange change)
         {
             if (change.Operation == _operation && string.Equals(change.DrawingId, _drawingId, StringComparison.Ordinal))
             {
-                _completion.TrySetResult(change);
+                if (_completion.TrySetResult(change))
+                {
+                    Volatile.Write(ref _idle, _dispatcher.ArmNextIdle(TimeSpan.FromSeconds(3)));
+                }
             }
         }
     }

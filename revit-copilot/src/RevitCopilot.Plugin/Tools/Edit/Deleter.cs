@@ -25,9 +25,9 @@ internal static class Deleter
     /// <param name="Notes">Skipped ids.</param>
     public sealed record Outcome(IReadOnlyList<long> Deleted, JsonObject Data, string Message, IReadOnlyList<string> Notes);
 
-    /// <summary>Deletes the elements of <paramref name="ids"/>.</summary>
+    /// <summary>Deletes the elements of <paramref name="ids"/> (pinned ones only with <paramref name="includePinned"/>).</summary>
     /// <exception cref="ToolException">None of them can be deleted.</exception>
-    public static Outcome Run(WriteScope scope, JsonArray ids)
+    public static Outcome Run(WriteScope scope, JsonArray ids, bool includePinned = false)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(ids);
@@ -36,6 +36,7 @@ internal static class Deleter
         var notes = new List<string>();
         var missing = new List<string>();
         var refused = new List<string>();
+        var pinned = new List<string>();
         var seen = new HashSet<long>();
         for (var i = 0; i < ids.Count; i++)
         {
@@ -58,6 +59,11 @@ internal static class Deleter
             {
                 refused.Add(EditSupport.Describe(element));
             }
+            else if (element.Pinned && !includePinned)
+            {
+                // Document.Delete deletes pinned elements without a warning: refuse them as modify_elements does.
+                pinned.Add(EditSupport.Describe(element));
+            }
             else
             {
                 requested.Add(element);
@@ -72,6 +78,11 @@ internal static class Deleter
         if (refused.Count > 0)
         {
             notes.Add($"Revit does not allow deleting {string.Join(", ", refused)} (e.g. the last level, the active view, or an element Revit needs).");
+        }
+
+        if (pinned.Count > 0)
+        {
+            notes.Add($"Not deleted: {string.Join(", ", pinned)} {(pinned.Count == 1 ? "is" : "are")} pinned in Revit. Ask the user whether to delete {(pinned.Count == 1 ? "it" : "them")} anyway (then call again with includePinned: true); do not unpin yourself.");
         }
 
         if (requested.Count == 0)

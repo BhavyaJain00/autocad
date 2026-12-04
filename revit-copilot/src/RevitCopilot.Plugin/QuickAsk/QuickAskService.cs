@@ -129,6 +129,9 @@ internal sealed class QuickAskViewTracker
     /// <summary>Revit's theme at the last read, or null when unknown.</summary>
     public PanelTheme? Theme { get; private set; }
 
+    /// <summary>True when the last Idling read was skipped by the 250 ms throttle (another Idling is needed).</summary>
+    public bool ReadPending { get; private set; }
+
     /// <summary>Reads the active view (at most every 250 ms unless <paramref name="force"/>). API context.</summary>
     public void Read(UIApplication app, IntPtr mainWindow, bool force)
     {
@@ -141,10 +144,13 @@ internal sealed class QuickAskViewTracker
 
         if (!force && now - _lastRead < ReadIntervalMs)
         {
+            // Revit raises Idling once per idle session by default: ask for another one so this read is not lost.
+            ReadPending = true;
             return;
         }
 
         _lastRead = now;
+        ReadPending = false;
         try
         {
             var uiDocument = app.ActiveUIDocument;
@@ -161,14 +167,19 @@ internal sealed class QuickAskViewTracker
             if (uiDocument.ActiveView is { } activeView)
             {
                 var activeId = activeView.Id;
-                foreach (var view in uiDocument.GetOpenUIViews())
+                var openViews = uiDocument.GetOpenUIViews();
+                var match = openViews.FirstOrDefault(v => v.ViewId.Equals(activeId));
+                if (match is null && activeView is ViewSheet sheet)
                 {
-                    if (view.ViewId.Equals(activeId))
-                    {
-                        var r = view.GetWindowRectangle();
-                        rect = new ScreenRect(r.Left, r.Top, r.Right, r.Bottom);
-                        break;
-                    }
+                    // A sheet with an activated viewport: Revit lists the viewport's view, not the sheet.
+                    var placed = sheet.GetAllPlacedViews();
+                    match = openViews.FirstOrDefault(v => placed.Contains(v.ViewId));
+                }
+
+                if (match is not null)
+                {
+                    var r = match.GetWindowRectangle();
+                    rect = new ScreenRect(r.Left, r.Top, r.Right, r.Bottom);
                 }
             }
 
@@ -375,7 +386,10 @@ internal sealed class QuickAskSession : IDisposable
         }
 
         _tracker.Read(app, MainWindow, force: true);
-        if (Area() is null)
+
+        // Only the view is checked here: whether Revit's main window counts as enabled while an external command runs is
+        // not documented. The delayed open below checks the full Area() (shown, enabled) once the command has ended.
+        if (_tracker.CurrentArea(MainWindow) is not { Width: >= QuickAskPlacement.MinAreaSize, Height: >= QuickAskPlacement.MinAreaSize })
         {
             problem = _tracker.Drawing is null
                 ? "Open a model first (File > Open, or File > New > Project)."
@@ -390,9 +404,18 @@ internal sealed class QuickAskSession : IDisposable
             delay.Stop();
             try
             {
-                if (!_disposed && !Controller.IsBoxOpen && Area() is not null)
+                if (_disposed || Controller.IsBoxOpen)
+                {
+                    return;
+                }
+
+                if (Area() is not null)
                 {
                     Controller.OpenBox(reason);
+                }
+                else
+                {
+                    CopilotLog.Info("Quick Ask: the box did not open after the command (Revit's window is hidden or disabled, or the view is gone).");
                 }
             }
             catch (Exception ex)
@@ -553,6 +576,18 @@ internal sealed class QuickAskSession : IDisposable
         if (!_disposed && sender is UIApplication app)
         {
             ReadView(app, force: false);
+            if (_tracker.ReadPending)
+            {
+                // The read was throttled: one more Idling soon (only until the next real read).
+                try
+                {
+                    e.SetRaiseWithoutDelay();
+                }
+                catch (Exception ex)
+                {
+                    CopilotLog.Warn("Quick Ask: could not ask Revit for another idle call", ex);
+                }
+            }
         }
     }
 
@@ -704,7 +739,8 @@ internal sealed class QuickAskSession : IDisposable
 
             _boxDrawing = _host.ActiveDrawingId;
             var window = new QuickAskBoxWindow(box, _theme, MainWindow);
-            window.ClickedAway += (_, _) => Controller.CloseBox();
+            // A click elsewhere: the clicked window (a floating palette, a torn-off view) keeps the activation.
+            window.ClickedAway += (_, _) => Controller.CloseBoxAfterClickAway();
             box.PropertyChanged += OnBoxPropertyChanged;
             _boxWindow = window;
             var cursor = QuickAskNative.CursorPosition();

@@ -1,9 +1,9 @@
 <Project>
   <PropertyGroup>
     <AssemblyName>RevitCopilot.Plugin</AssemblyName>
-    <IntermediateOutputPath>C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\build\obj\RevitCopilot.Plugin\release\</IntermediateOutputPath>
-    <BaseIntermediateOutputPath>C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\build\obj\RevitCopilot.Plugin\</BaseIntermediateOutputPath>
-    <MSBuildProjectExtensionsPath>C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\build\obj\RevitCopilot.Plugin\</MSBuildProjectExtensionsPath>
+    <IntermediateOutputPath>C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\dev\obj\RevitCopilot.Plugin\release\</IntermediateOutputPath>
+    <BaseIntermediateOutputPath>C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\dev\obj\RevitCopilot.Plugin\</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\dev\obj\RevitCopilot.Plugin\</MSBuildProjectExtensionsPath>
     <_TargetAssemblyProjectName>RevitCopilot.Plugin</_TargetAssemblyProjectName>
     <RootNamespace>RevitCopilot.Plugin</RootNamespace>
   </PropertyGroup>
@@ -95,7 +95,7 @@
     <ReferencePath Include="C:\Users\pc\AppData\Local\Microsoft\dotnet\packs\Microsoft.WindowsDesktop.App.Ref\10.0.15\ref\net10.0\ReachFramework.dll" />
     <ReferencePath Include="C:\Program Files\Autodesk\Revit 2027\RevitAPI.dll" />
     <ReferencePath Include="C:\Program Files\Autodesk\Revit 2027\RevitAPIUI.dll" />
-    <ReferencePath Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\build\bin\RevitCopilot.Core\release\RevitCopilot.Core.dll" />
+    <ReferencePath Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\dev\bin\RevitCopilot.Core\release\RevitCopilot.Core.dll" />
     <ReferencePath Include="C:\Users\pc\AppData\Local\Microsoft\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.15\ref\net10.0\System.AppContext.dll" />
     <ReferencePath Include="C:\Users\pc\AppData\Local\Microsoft\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.15\ref\net10.0\System.Buffers.dll" />
     <ReferencePath Include="C:\Users\pc\AppData\Local\Microsoft\dotnet\packs\Microsoft.WindowsDesktop.App.Ref\10.0.15\ref\net10.0\System.CodeDom.dll" />
@@ -286,10 +286,10 @@
     <ReferencePath Include="C:\Users\pc\.nuget\packages\microsoft.windows.sdk.net.ref\10.0.19041.57\lib\net8.0\WinRT.Runtime.dll" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\build\obj\RevitCopilot.Plugin\release\QuickAsk\QuickAskBoxView.g.cs" />
-    <Compile Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\build\obj\RevitCopilot.Plugin\release\QuickAsk\QuickAskButtonView.g.cs" />
-    <Compile Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\build\obj\RevitCopilot.Plugin\release\Views\CopilotPane.g.cs" />
-    <Compile Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\build\obj\RevitCopilot.Plugin\release\GeneratedInternalTypeHelper.g.cs" />
+    <Compile Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\dev\obj\RevitCopilot.Plugin\release\QuickAsk\QuickAskBoxView.g.cs" />
+    <Compile Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\dev\obj\RevitCopilot.Plugin\release\QuickAsk\QuickAskButtonView.g.cs" />
+    <Compile Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\dev\obj\RevitCopilot.Plugin\release\Views\CopilotPane.g.cs" />
+    <Compile Include="C:\Users\pc\Desktop\AUTOCAD\revit-copilot\artifacts\dev\obj\RevitCopilot.Plugin\release\GeneratedInternalTypeHelper.g.cs" />
   </ItemGroup>
   <ItemGroup>
     <Analyzer Include="C:\Users\pc\AppData\Local\Microsoft\dotnet\sdk\10.0.404\Sdks\Microsoft.NET.Sdk\targets\..\analyzers\Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll" />

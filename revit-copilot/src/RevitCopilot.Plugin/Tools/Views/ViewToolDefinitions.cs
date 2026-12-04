@@ -132,9 +132,9 @@ internal static class ViewToolDefinitions
         Title = "Create sheets",
         Risk = ToolRisk.Write,
         Description =
-            "Creates sheets with a title block and places views on them (one undo step). An existing sheet with the same number gets the views added. " +
+            "Creates sheets with a title block and places views on them (one undo step). An existing sheet with the same number gets the views added (and is renamed to name, reported). " +
             "Views go in rows inside the title block's drawing area (the title strip on the right kept free) unless at gives the view's centre in sheet inches from the sheet's lower-left (\"12,9\"); views that do not fit are scaled down one standard scale (reported). " +
-            "A view can be on one sheet only (schedules on several). title_block: a loaded title block type, e.g. \"E1 30 x 42 Horizontal\" (default: the first loaded). " +
+            "A view can be on one sheet only (schedules and legends on several, once per sheet). title_block: a loaded title block type, e.g. \"E1 30 x 42 Horizontal\" (default: the first loaded). " +
             "Numbers: A-001 site, A-101.. plans, A-201.. elevations, A-301.. sections, A-401 stair, A-501 schedules. " +
             "Example: {title:\"Plan sheets\", sheets:[{number:\"A-101\", name:\"GROUND FLOOR PLAN\", views:[{view:\"GROUND FLOOR PLAN\"}]}, {number:\"A-501\", name:\"SCHEDULES\", views:[{view:\"DOOR SCHEDULE\"}, {view:\"WINDOW SCHEDULE\"}]}]}.",
         InputSchema = Schema.Object(
@@ -179,7 +179,7 @@ internal static class ViewToolDefinitions
         Title = "Create drawing set",
         Risk = ToolRisk.Write,
         Description =
-            "Creates the drawing set planned by plan_drawing_set in ONE undo step: the missing views (site plan, floor plans, layouts with tags, elevations, section through the stair, staircase callout, schedules, area statement) and the sheets with the views placed (existing views are reused; their sheet title becomes the drawing title). " +
+            "Creates the drawing set planned by plan_drawing_set in ONE undo step: the missing views (site plan, floor plans, layouts with tags, elevations, section through the stair, staircase callout, schedules, area statement) and the sheets with the views placed (existing views are reused; their sheet title becomes the drawing title; existing sheets with a planned number keep their name). " +
             "Dimensions are left to add_dimensions. Reports what was created and what was skipped (and why). " +
             "Example: {title:\"Drawing set\", paper:\"A1\", include:[\"site_plan\", \"plan_ground_floor\", \"elevation_front\", \"section_stair\", \"schedule_doors\"]}.",
         InputSchema = Schema.Object(
@@ -199,7 +199,7 @@ internal static class ViewToolDefinitions
         Risk = ToolRisk.Destructive,
         Description =
             "Exports sheets (default: all sheets, by number) or views to PDF in Documents\\RevitCopilot Exports (the user approves first). One combined PDF by default (combine false = one file per sheet); never overwrites (adds _2, _3). " +
-            "paper \"sheet\" (default) prints each sheet at its own size; or A3/A2/A1/ARCH_D ... with zoom fit (default) or 100. Returns the file path: tell the user where it is. Example: {sheets:[\"A-101\", \"A-102\"], file_name:\"House plans\"}.",
+            "paper \"sheet\" (default) prints each sheet at its own size; or A3/A2/A1/ARCH_D ... with zoom fit (default) or 100. Returns the file path(s) and any sheets that failed: tell the user where they are. Example: {sheets:[\"A-101\", \"A-102\"], file_name:\"House plans\"}.",
         InputSchema = Schema.Object(
             Schema.Opt("sheets", Schema.Array("Sheet numbers or ids (default: all sheets).", Schema.NameOrId("Sheet."), minItems: 1, maxItems: 200)),
             Schema.Opt("views", Schema.Array("Views to export instead of sheets.", Schema.NameOrId("View."), minItems: 1, maxItems: 200)),

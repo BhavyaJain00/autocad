@@ -24,7 +24,7 @@ namespace RevitCopilot.Plugin.Ui.Tests;
 /// </summary>
 public sealed class QuickAskTests : IDisposable
 {
-    private static readonly PickedPoint Cursor = new(150, 360, 0, "12'-6\"", "30'-0\"");
+    private static readonly PickedPoint Cursor = new(12.5, 30, 0, "12'-6\"", "30'-0\"");
 
     private readonly string _temp;
     private DrawingRef? _activeDrawing = new("dwg-1", "GF-plan-30x40.dwg");
@@ -137,7 +137,7 @@ public sealed class QuickAskTests : IDisposable
         Assert.Equal("3 objects selected", message.SelectionNote);
         Assert.Equal("kitchen 10'x20'", message.Subject);
 
-        var picked = QuickAskText.Compose("door here", new PickedPoint(10, 20), QuickAskPointSource.Picked, null);
+        var picked = QuickAskText.Compose("door here", new PickedPoint(10 / 12.0, 20 / 12.0), QuickAskPointSource.Picked, null);
         Assert.Equal("door here [point (10,20)]", picked.DisplayText);
         Assert.Contains("The user clicked this point for the request: [point (10,20)].", picked.SentText, StringComparison.Ordinal);
         Assert.Null(picked.SelectionNote);
@@ -346,6 +346,54 @@ public sealed class QuickAskTests : IDisposable
     });
 
     [Fact]
+    public void Undo_takes_back_the_request_s_real_undo_steps_and_tells_the_chat() => Sta.Run(async () =>
+    {
+        var (backend, claude) = CreateBackend();
+        claude.Before = _ =>
+        [
+            new ToolCallStarted("c1", "create_elements", "title: Kitchen walls", "revit"),
+            new ToolCallFinished("c1", true, "ok"),
+            new ToolCallStarted("c2", "load_family", "", "revit"),
+            new ToolCallFinished("c2", true, "already loaded"),
+        ];
+        claude.Hold = false;
+        var shell = CreateShell(backend);
+        var host = new FakeHost(shell) { Serial = 7, StepsBetweenMarks = 1 };
+        using var controller = CreateController(host);
+
+        Assert.True(controller.SubmitText("make the kitchen 10 by 20"));
+        await Sta.WaitUntil(() => controller.Status.State == QuickAskState.Done, "done");
+
+        // The model's undo history decides (load_family made no step), not the activity rows.
+        Assert.Equal(1, controller.Status.UndoCalls);
+        host.UndoResult = new QuickAskUndoResult(false, "your own change 'Wall' is newer; use Revit's Undo (Ctrl+Z).", Undone: 0);
+        host.Serial = 9;
+        controller.Status.UndoCommand.Execute(null);
+        await Sta.WaitUntil(() => controller.Status.State == QuickAskState.Failed, "refused");
+        var request = Assert.Single(host.UndoRequests);
+        Assert.Equal(new QuickAskUndoMark("dwg-1", 7), request.Start);
+        Assert.Equal(new QuickAskUndoMark("dwg-1", 7), request.End);
+        Assert.StartsWith("Could not undo: your own change", controller.Status.Text, StringComparison.Ordinal);
+
+        // A partial undo says so, and the chat's AI is told before its next Quick Ask.
+        host.StepsBetweenMarks = 3;
+        Assert.True(controller.SubmitText("make it 12 by 20"));
+        await Sta.WaitUntil(() => controller.Status.State == QuickAskState.Done, "second done");
+        host.UndoResult = new QuickAskUndoResult(false, "newer changes were made after this request.", Undone: 2, ChatNote: "(Note: ids 5, 6 no longer exist.)");
+        controller.Status.UndoCommand.Execute(null);
+        await Sta.WaitUntil(() => controller.Status.State == QuickAskState.Failed, "partly undone");
+        Assert.StartsWith("Undid 2 of 3 drawing steps", controller.Status.Text, StringComparison.Ordinal);
+        Assert.Equal("(Note: ids 5, 6 no longer exist.)", controller.Status.PeekChatNote(shell.SelectedTab));
+
+        var requests = claude.Requests.Count;
+        Assert.True(controller.SubmitText("add a door"));
+        await Sta.WaitUntil(() => claude.Requests.Count == requests + 1, "third request");
+        Assert.Contains("(Note: ids 5, 6 no longer exist.)", claude.Requests.Last().Prompt, StringComparison.Ordinal);
+        Assert.Null(controller.Status.PeekChatNote(shell.SelectedTab));
+        shell.Dispose();
+    });
+
+    [Fact]
     public void A_question_opens_the_chat_once_and_the_bubble_says_so() => Sta.Run(async () =>
     {
         var (backend, claude) = CreateBackend();
@@ -425,7 +473,7 @@ public sealed class QuickAskTests : IDisposable
         Assert.False(box.PickCommand.CanExecute(null));
         box.Text = "door here";
         Assert.False(box.CanSend); // not while picking
-        host.NextPick.SetResult(new PickResult { Status = PickStatus.Picked, Points = [new PickedPoint(48, 96, 0, "4'-0\"", "8'-0\"")] });
+        host.NextPick.SetResult(new PickResult { Status = PickStatus.Picked, Points = [new PickedPoint(4, 8, 0, "4'-0\"", "8'-0\"")] });
         await Sta.Settle();
         Assert.False(box.IsPicking);
         Assert.Equal(QuickAskPointSource.Picked, box.PointSource);
@@ -781,7 +829,15 @@ public sealed class QuickAskTests : IDisposable
 
         public List<(ChatViewModel, int)> Undos { get; } = [];
 
+        public List<QuickAskUndoRequest> UndoRequests { get; } = [];
+
         public QuickAskUndoResult UndoResult { get; set; } = new(true, "Undone.");
+
+        /// <summary>The model's undo history serial MarkUndo reports (null: the history is unknown).</summary>
+        public long? Serial { get; set; }
+
+        /// <summary>What CountUndoSteps reports for any two marks.</summary>
+        public int? StepsBetweenMarks { get; set; }
 
         public int FocusReturns { get; private set; }
 
@@ -789,9 +845,14 @@ public sealed class QuickAskTests : IDisposable
 
         public void ShowChat(ChatViewModel chat) => ShownChats.Add(chat);
 
-        public async Task<QuickAskUndoResult> UndoAsync(ChatViewModel chat, int calls, CancellationToken cancellationToken)
+        public QuickAskUndoMark? MarkUndo(ChatViewModel chat) => Serial is { } serial ? new QuickAskUndoMark("dwg-1", serial) : null;
+
+        public int? CountUndoSteps(QuickAskUndoMark start, QuickAskUndoMark end) => StepsBetweenMarks;
+
+        public async Task<QuickAskUndoResult> UndoAsync(ChatViewModel chat, QuickAskUndoRequest request, CancellationToken cancellationToken)
         {
-            Undos.Add((chat, calls));
+            Undos.Add((chat, request.Calls));
+            UndoRequests.Add(request);
             await Task.Yield();
             return UndoResult;
         }

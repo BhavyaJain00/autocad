@@ -34,6 +34,7 @@ public sealed class RevitApp : IExternalApplication
     private static RevitApp? _current;
     private readonly Lock _gate = new();
     private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
+    private readonly Dictionary<int, string> _closing = [];
     private UIControlledApplication? _application;
     private RevitDispatcher? _dispatcher;
     private RevisionTracker? _revisions;
@@ -193,7 +194,23 @@ public sealed class RevitApp : IExternalApplication
         _dispatcher = RevitDispatcher.Create(application);
         _revisions = new RevisionTracker();
         _revisions.Attach(application.ControlledApplication);
-        _tools = ToolRegistry.CreateDefault();
+        // A broken tool must not cost the panel and the pipe (dockable panes can only be registered now): leave it out.
+        try
+        {
+            _tools = ToolRegistry.CreateDefault(out var problems);
+            if (problems.Count > 0)
+            {
+                _startupError = "Some tools were left out: " + string.Join(" ", problems);
+                CopilotLog.Error(_startupError);
+            }
+        }
+        catch (Exception ex)
+        {
+            _startupError = "The Revit tools could not be registered: " + ex.Message;
+            CopilotLog.Error("The Revit tools could not be registered", ex);
+            _tools = new ToolRegistry([]);
+        }
+
         CopilotLog.Info($"{_tools.Count} Revit tools registered: {string.Join(", ", _tools.Definitions.Select(d => d.Name))}.");
 
         IAgentRunner[] runners = [new ClaudeCodeRunner(), new CodexRunner(), new GeminiRunner()];
@@ -315,6 +332,8 @@ public sealed class RevitApp : IExternalApplication
 
     private void OnViewActivated(object? sender, ViewActivatedEventArgs e)
     {
+        // A new active view (or model) changes what "active" means in cached results (list_elements view "active").
+        _revisions?.Bump();
         if (sender is UIApplication app)
         {
             RefreshSession(app);
@@ -325,23 +344,51 @@ public sealed class RevitApp : IExternalApplication
 
     private void OnDocumentCreated(object? sender, DocumentCreatedEventArgs e) => RefreshLater();
 
-    private void OnDocumentClosed(object? sender, DocumentClosedEventArgs e) => RefreshLater();
-
     // Chats bound to a model that closes keep their conversation; their model actions fail with a clear message.
+    // DocumentClosing can still be cancelled (or the close can fail), so it only remembers the model's id; the chats are
+    // marked and the id forgotten in DocumentClosed, when Revit reports that the close succeeded. Both events carry the
+    // same DocumentId, which pairs them.
     private void OnDocumentClosing(object? sender, DocumentClosingEventArgs e)
     {
         try
         {
             if (e.Document is { IsLinked: false } document)
             {
-                _backend?.MarkDrawingClosed(DrawingDirectory.IdOf(document));
-                DrawingDirectory.Forget(document);
+                var id = DrawingDirectory.IdOf(document);
+                lock (_gate)
+                {
+                    _closing[e.DocumentId] = id;
+                }
             }
         }
         catch (Exception ex)
         {
-            CopilotLog.Warn("Could not mark a closing model in the chats", ex);
+            CopilotLog.Warn("Could not note a closing model", ex);
         }
+    }
+
+    private void OnDocumentClosed(object? sender, DocumentClosedEventArgs e)
+    {
+        try
+        {
+            string? id;
+            lock (_gate)
+            {
+                _closing.Remove(e.DocumentId, out id);
+            }
+
+            if (id is not null && e.Status == RevitAPIEventStatus.Succeeded)
+            {
+                _backend?.MarkDrawingClosed(id);
+                DrawingDirectory.Forget(id);
+            }
+        }
+        catch (Exception ex)
+        {
+            CopilotLog.Warn("Could not mark a closed model in the chats", ex);
+        }
+
+        RefreshLater();
     }
 
     private void RefreshLater()

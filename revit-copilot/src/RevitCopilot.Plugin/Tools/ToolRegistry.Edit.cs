@@ -45,7 +45,7 @@ public sealed partial class ToolRegistry
                 "Change existing elements of the chat's model as ONE undo step (all or nothing; in Watch mode each operation shows in turn). " +
                 "operations run in order, each {op, ids, ...}: " +
                 "move {by:\"dx,dy[,dz]\"} e.g. by \"0,4'6\\\"\" = 4'-6\" north; " +
-                "copy {by, count?} = copies at by, 2*by ... (new ids returned); " +
+                "copy {by, count?} = copies at by, 2*by ... (new ids returned; doors/windows only along their own wall, or together with their wall); " +
                 "rotate {angle (degrees, counter-clockwise; negative = clockwise), center? \"x,y\" (default: centre of the elements)}; " +
                 "mirror {axis:{from:\"x,y\", to:\"x,y\"}, copy? (default false = mirror the originals; true = keep them and add mirrored copies)}; " +
                 "change_type {type: \"Basic Wall: Brick 9in\" or \"Brick 9in\" or id} (a new size? call create_types first); " +
@@ -53,7 +53,7 @@ public sealed partial class ToolRegistry
                 "join / unjoin: ids[0] with each other id (walls with floors, columns, beams); " +
                 "attach_top / detach_top {target: roof, floor or ceiling id}: walls' tops follow it. " +
                 "Lengths: \"12'6\" (feet-inches), \"9\\\"\" or 9 (inches), \"3.5m\". Wall heights, levels, offsets, sill heights, marks, room names: use set_parameters. " +
-                "Pinned elements are refused (ask the user). Returns per-operation results, createdIds and modifiedIds.",
+                "Pinned elements are refused (ask the user). Returns per-operation results, createdIds, modifiedIds (and deletedIds when change_type replaced an element).",
             InputSchema = Schema.Object(
                 Schema.Req("title", Schema.String("Short title of the change for the Undo list, e.g. \"Move kitchen door 2'0\\\" east\".", minLength: 1, maxLength: 80)),
                 Schema.Req("operations", Schema.Array(
@@ -84,7 +84,7 @@ public sealed partial class ToolRegistry
             Description =
                 "Set parameters of elements in the chat's model (ONE undo step, all or nothing). items: [{id, parameters: {\"Name as in Revit's Properties\": value}}]; " +
                 "names are case-insensitive; BuiltInParameter names work too (\"WALL_USER_HEIGHT_PARAM\"). Values follow the parameter's kind: lengths with units " +
-                "(\"10'\", \"3'6\\\"\", \"9\\\"\"; a bare number = INCHES), angles in degrees, areas in sq ft (or \"12 m2\"), yes/no as true/false, text, and references " +
+                "(\"10'\", \"3'6\\\"\", \"9\\\"\"; a bare number = INCHES), angles in degrees, slopes (roof \"Slope\") in degrees (30) or as text in the project's slope format (\"6:12\"), areas in sq ft (or \"12 m2\"), yes/no as true/false, text, and references " +
                 "by name: levels (\"Base Constraint\": \"Ground Floor\", \"Top Constraint\": \"First Floor\" or \"Unconnected\"), types (\"Type\"), phases, materials. " +
                 "Examples: wall {\"Unconnected Height\": \"10'\", \"Base Offset\": \"0\", \"Location Line\": \"Core Centerline\"}; window {\"Sill Height\": \"3'\"}; " +
                 "room {\"Name\": \"Kitchen\", \"Number\": \"G-03\"}; door {\"Mark\": \"D1\", \"Comments\": \"teak\"}. Read-only (computed) parameters fail. " +
@@ -148,9 +148,11 @@ public sealed partial class ToolRegistry
             Description =
                 "Delete elements from the chat's model (the user approves first; ONE undo step). ids from list_elements, get_selection or earlier results. " +
                 "Revit also deletes what depends on them (a wall's doors and windows, their tags, dimensions to them): the result lists everything deleted, by " +
-                "category. Ids that no longer exist are skipped and reported. To remove the copilot's own last call, undo is usually better.",
+                "category. Ids that no longer exist are skipped and reported. Pinned elements are skipped unless includePinned is true (only after the user said so). " +
+                "To remove the copilot's own last call, undo is usually better.",
             InputSchema = Schema.Object(
                 Schema.Req("ids", Schema.ElementIds("Elements to delete.", 1, Deleter.MaxIds)),
+                Schema.Opt("includePinned", Schema.Boolean("true = also delete pinned elements (only when the user confirmed); default false.")),
                 Schema.Opt("title", Schema.String("Short title for the Undo list (default \"Delete N elements\").", minLength: 1, maxLength: 80))),
         },
         new()
@@ -202,6 +204,7 @@ public sealed partial class ToolRegistry
         {
             CreatedIds = [.. outcome.Created.Distinct()],
             ModifiedIds = [.. outcome.Modified.Distinct()],
+            DeletedIds = [.. outcome.Deleted.Distinct()],
             Warnings = [.. warnings, .. outcome.Notes],
         };
     }
@@ -248,10 +251,11 @@ public sealed partial class ToolRegistry
     {
         var ids = arguments["ids"] as JsonArray ?? throw new ToolException("ids: give the ids to delete.");
         var title = EditSupport.Title(arguments, string.Create(CultureInfo.InvariantCulture, $"Delete {ids.Count} element(s)"));
+        var includePinned = CopilotJson.TryGetBool(arguments["includePinned"], out var pinnedFlag) && pinnedFlag;
         var (outcome, warnings) = await EditSupport.WriteAsync(
             context,
             title,
-            scope => (Deleter.Run(scope, ids), scope.Warnings),
+            scope => (Deleter.Run(scope, ids, includePinned), scope.Warnings),
             cancellationToken).ConfigureAwait(false);
         return ToolResult.Ok(outcome.Message + " One undo step (undo brings it back).", outcome.Data) with
         {

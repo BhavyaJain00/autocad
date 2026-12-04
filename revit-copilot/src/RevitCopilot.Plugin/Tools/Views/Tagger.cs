@@ -64,6 +64,12 @@ internal static class Tagger
         var tagged = TaggedIds(view);
         foreach (var category in categories)
         {
+            if (MissingTagFamily(view.Document, category) is { } missing)
+            {
+                outcomes.Add(new TagOutcome(category.Name, 0, 0, 0, missing));
+                continue;
+            }
+
             outcomes.Add(category.BuiltInCategory switch
             {
                 BuiltInCategory.OST_Rooms => TagRooms(view, category, only, untaggedOnly, tagged, created),
@@ -73,6 +79,31 @@ internal static class Tagger
         }
 
         return outcomes;
+    }
+
+    /// <summary>
+    /// "no X tag family is loaded ..." when the model has no tag type for <paramref name="category"/> (Revit then makes
+    /// no tag, often without an error); null when one is loaded or the category is not checked.
+    /// </summary>
+    private static string? MissingTagFamily(Document doc, Category category)
+    {
+        var (tagCategory, what, family) = category.BuiltInCategory switch
+        {
+            BuiltInCategory.OST_Rooms => (BuiltInCategory.OST_RoomTags, "room", "Room Tag"),
+            BuiltInCategory.OST_Doors => (BuiltInCategory.OST_DoorTags, "door", "Door Tag"),
+            BuiltInCategory.OST_Windows => (BuiltInCategory.OST_WindowTags, "window", "Window Tag"),
+            BuiltInCategory.OST_Walls => (BuiltInCategory.OST_WallTags, "wall", "Wall Tag"),
+            BuiltInCategory.OST_Areas => (BuiltInCategory.OST_AreaTags, "area", "Area Tag"),
+            BuiltInCategory.OST_Furniture => (BuiltInCategory.OST_FurnitureTags, "furniture", "Furniture Tag"),
+            _ => (BuiltInCategory.INVALID, string.Empty, string.Empty),
+        };
+        if (tagCategory == BuiltInCategory.INVALID ||
+            new FilteredElementCollector(doc).OfCategory(tagCategory).WhereElementIsElementType().Any())
+        {
+            return null;
+        }
+
+        return $"no {what} tag family is loaded: load one (load_family search \"{family}\"), then tag again.";
     }
 
     /// <summary>Ids of the elements already tagged in the view (independent tags, room tags, area tags).</summary>
@@ -142,6 +173,7 @@ internal static class Tagger
                 if (tag is null)
                 {
                     failed++;
+                    problem ??= "Revit made no room tag (is a room tag family loaded? load_family search \"Room Tag\").";
                     continue;
                 }
 

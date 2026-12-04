@@ -36,6 +36,9 @@ internal static class ModifyOperations
         /// <summary>Elements changed.</summary>
         public List<long> Modified { get; } = [];
 
+        /// <summary>Elements that no longer exist (replaced by Revit when their type changed).</summary>
+        public List<long> Deleted { get; } = [];
+
         /// <summary>One summary per operation.</summary>
         public JsonArray Operations { get; } = [];
 
@@ -120,6 +123,7 @@ internal static class ModifyOperations
             count = (int)Math.Round(value);
         }
 
+        RequireCopyableHosts(elements, by, where);
         var created = new JsonArray();
         var ids = EditSupport.Ids(elements);
         for (var k = 1; k <= count; k++)
@@ -252,6 +256,7 @@ internal static class ModifyOperations
             if (newId != id)
             {
                 outcome.Created.Add(newId.Value);
+                outcome.Deleted.Add(id.Value);
                 outcome.Notes.Add($"Element {RevitIds.Text(id)} was replaced by {RevitIds.Text(newId)} when its type changed.");
             }
             else
@@ -388,6 +393,35 @@ internal static class ModifyOperations
         }
 
         return by;
+    }
+
+    // CopyElements by a translation does not rehost: a door/window (or other hosted instance) copied off its host keeps the
+    // old host. Allowed: the host is copied too, or the copy stays in the host (along a straight wall; level for others).
+    private static void RequireCopyableHosts(List<Element> elements, XYZ by, string where)
+    {
+        var ids = elements.Select(e => e.Id).ToHashSet();
+        var problems = new List<string>();
+        foreach (var instance in elements.OfType<FamilyInstance>())
+        {
+            if (instance.Host is not { } host || host is Level || ids.Contains(host.Id))
+            {
+                continue;
+            }
+
+            var level = Math.Abs(by.Z) < 1e-6;
+            var stays = host is Wall wall
+                ? level && wall.Location is LocationCurve { Curve: Line line } && Math.Abs(line.Direction.X * by.Y - line.Direction.Y * by.X) < 1e-6 * Math.Max(1, by.GetLength())
+                : level;
+            if (!stays)
+            {
+                problems.Add($"{EditSupport.Describe(instance)} (hosted by {EditSupport.Describe(host)})");
+            }
+        }
+
+        if (problems.Count > 0)
+        {
+            throw new ToolException($"{where}: {string.Join(", ", problems.Take(5))}{(problems.Count > 5 ? ", ..." : string.Empty)} cannot be copied off {(problems.Count == 1 ? "its host" : "their hosts")} (Revit's copy does not rehost). Copy the host wall together with them, or place new doors/windows on the target wall with create_elements.");
+        }
     }
 
     private static void RequireUnpinned(List<Element> elements, string where, string verb)

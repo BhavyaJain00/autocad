@@ -94,6 +94,10 @@ internal static class StyleFromModel
         return inches < 12 ? FeetInches.FormatForInput(inches) : Ft(feet);
     }
 
+    /// <summary>A text height to 1/64" with millimetres (Revit's standard 3/32" text would round to 1/8" at 1/16").</summary>
+    private static string TextSize(double feet) =>
+        string.Create(CultureInfo.InvariantCulture, $"{FeetInches.FormatForInput(feet * 12, 64)} ({feet * 304.8:0.#} mm)");
+
     private sealed class Reader
     {
         private readonly Document _document;
@@ -284,7 +288,7 @@ internal static class StyleFromModel
                     continue;
                 }
 
-                var size = type.get_Parameter(BuiltInParameter.TEXT_SIZE) is { StorageType: StorageType.Double, HasValue: true } s ? Inches(s.AsDouble()) : "?";
+                var size = type.get_Parameter(BuiltInParameter.TEXT_SIZE) is { StorageType: StorageType.Double, HasValue: true } s ? TextSize(s.AsDouble()) : "?";
                 var font = type.get_Parameter(BuiltInParameter.TEXT_FONT)?.AsString() ?? "?";
                 lines.Add(string.Create(CultureInfo.InvariantCulture, $"Text type \"{type.Name}\": {size} {font}, used {group.Count()} time{(group.Count() == 1 ? string.Empty : "s")}."));
             }
@@ -303,7 +307,7 @@ internal static class StyleFromModel
                     continue;
                 }
 
-                var size = type.get_Parameter(BuiltInParameter.TEXT_SIZE) is { StorageType: StorageType.Double, HasValue: true } s ? Inches(s.AsDouble()) : "?";
+                var size = type.get_Parameter(BuiltInParameter.TEXT_SIZE) is { StorageType: StorageType.Double, HasValue: true } s ? TextSize(s.AsDouble()) : "?";
                 lines.Add(string.Create(CultureInfo.InvariantCulture, $"Dimension type \"{type.Name}\": text {size}, used {group.Count()} time{(group.Count() == 1 ? string.Empty : "s")}."));
             }
 

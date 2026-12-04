@@ -114,8 +114,9 @@ public sealed class ToolContext
             Log($"Approval '{title}' refused: {ex.Message}");
             return false;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            // The question was dismissed; a Stop of the call itself propagates (reported as stopped, not "not approved").
             Log($"Approval '{title}' cancelled.");
             return false;
         }
@@ -147,6 +148,11 @@ public static class RevitUnits
         {
             if (value.TryGetValue<double>(out var number))
             {
+                if (!double.IsFinite(number))
+                {
+                    throw new ToolException($"{what}: expected a finite length such as \"12'6\", \"9\" (inches) or \"3000mm\".");
+                }
+
                 return number / 12.0;
             }
 
@@ -187,17 +193,29 @@ public static class RevitUnits
                 double.TryParse(t[..^suffix.Length], NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
             {
                 feet = number * factor;
-                return true;
+                return Finite(ref feet);
             }
         }
 
         if (FeetInches.TryParse(text.Trim(), out var inches))
         {
             feet = inches / 12.0;
-            return true;
+            return Finite(ref feet);
         }
 
         return false;
+
+        // NaN, Infinity and overflow ("nanm", "1e400mm") are not lengths.
+        static bool Finite(ref double value)
+        {
+            if (double.IsFinite(value))
+            {
+                return true;
+            }
+
+            value = 0;
+            return false;
+        }
     }
 
     /// <summary>Parses "x,y" or "x,y,z" (lengths as in <see cref="ParseLength(string, string)"/>) into feet.</summary>

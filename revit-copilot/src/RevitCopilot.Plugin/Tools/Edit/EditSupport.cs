@@ -57,7 +57,8 @@ internal static class EditSupport
                 {
                     scope.StepPause = ToolContext.StepPause;
                     return write(scope);
-                }),
+                },
+                cancellationToken),
             cancellationToken);
     }
 

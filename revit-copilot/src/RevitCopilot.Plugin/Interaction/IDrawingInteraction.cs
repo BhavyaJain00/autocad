@@ -71,10 +71,10 @@ public sealed record PickRequest
     }
 }
 
-/// <summary>One clicked point in world coordinates (drawing units), with feet-inch text when the drawing's units allow it.</summary>
-/// <param name="X">X in drawing units (WCS).</param>
-/// <param name="Y">Y in drawing units (WCS).</param>
-/// <param name="Z">Z in drawing units (WCS).</param>
+/// <summary>One clicked point in project coordinates (Revit's internal feet), with feet-inch text.</summary>
+/// <param name="X">X in feet.</param>
+/// <param name="Y">Y in feet.</param>
+/// <param name="Z">Z in feet.</param>
 /// <param name="XText">X in feet-inches ("12'-6\""), or null when the units are not architectural / engineering.</param>
 /// <param name="YText">Y in feet-inches, or null.</param>
 public sealed record PickedPoint(double X, double Y, double Z = 0, string? XText = null, string? YText = null);

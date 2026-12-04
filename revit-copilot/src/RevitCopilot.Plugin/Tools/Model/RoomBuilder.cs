@@ -60,7 +60,7 @@ internal static class RoomBuilder
         var (points, closed, field) = AnnotationBuilder.Path(item);
         var array = new CurveArray();
         var length = 0.0;
-        foreach (var line in ModelSession.Segments(item, field, points, closed, level.Elevation))
+        foreach (var line in ModelSession.Segments(item, field, points, closed, ModelSession.Z(level)))
         {
             array.Append(line);
             length += line.Length;

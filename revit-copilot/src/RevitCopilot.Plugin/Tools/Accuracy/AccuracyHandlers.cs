@@ -51,7 +51,17 @@ internal static class AccuracyHandlers
             return result;
         }
 
-        var (key, title) = await context.ReadAsync(document => (PlanKey(document), DrawingDirectory.Title(document)), cancellationToken).ConfigureAwait(false);
+        string key, title;
+        try
+        {
+            (key, title) = await context.ReadAsync(document => (PlanKey(document), DrawingDirectory.Title(document)), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is RevitBusyException || (ex is ToolException && ex is not DrawingNotActiveException))
+        {
+            // The validation itself is pure: keep its result, only the saving for check_model is lost.
+            return result with { Message = result.Message + " (Not saved for check_model: " + ex.Message + " Call validate_plan again once the model is open and Revit is idle.)" };
+        }
+
         string file;
         try
         {
@@ -92,15 +102,18 @@ internal static class AccuracyHandlers
                 ?? throw new ToolException($"origin '{originText}' is not a point; write \"x,y\" in feet-inches, e.g. \"60',0\".");
         }
 
-        var (key, title) = await context.ReadAsync(document => (PlanKey(document), DrawingDirectory.Title(document)), cancellationToken).ConfigureAwait(false);
+        var model = await context.ReadAsync(ModelInfo.Of, cancellationToken).ConfigureAwait(false);
+        var (key, title) = (model.Key, model.Title);
         var store = PlanStore.CreateDefault();
         var stored = store.Load(key);
         var note = string.Empty;
+        string? planFrom = null;
         if (stored is null)
         {
-            stored = store.LatestOfProcess(Environment.ProcessId)
+            stored = FallbackPlan(store, model)
                 ?? throw new ToolException($"No validated plan is saved for {title}. Call validate_plan with the plan first (it must have no errors); check_model compares the model with it.");
-            note = $" (Using the plan last validated in this Revit session, for {stored.Drawing}.)";
+            planFrom = stored.Drawing;
+            note = $" (Using the plan validated earlier in this Revit session for the unsaved model {stored.Drawing}.)";
         }
 
         var parsed = PlanParser.Parse(stored.Plan);
@@ -131,6 +144,11 @@ internal static class AccuracyHandlers
             ["warnings"] = report.Warnings,
             ["findings"] = new JsonArray([.. shown.Select(f => (JsonNode)f.Text())]),
         };
+        if (planFrom is not null)
+        {
+            data["planFrom"] = planFrom;
+        }
+
         if (report.Findings.Count > shown.Count)
         {
             data["moreFindings"] = string.Create(CultureInfo.InvariantCulture, $"{report.Findings.Count - shown.Count} more not shown: fix these first and run check_model again (or raise max_findings).");
@@ -164,4 +182,68 @@ internal static class AccuracyHandlers
     }
 
     private static string Plural(int count) => count == 1 ? string.Empty : "s";
+
+    /// <summary>
+    /// The plan of an unsaved model that was then saved under a name (its plan key changed from the unsaved key to the
+    /// path), or null. Taken only when it is safe: the plan was saved for an unsaved model by this Revit process since it
+    /// started, that unsaved model is no longer open, and the plan is for this model (same title) or this is the only
+    /// open project. Otherwise another model's or an old session's plan would be checked against this model.
+    /// </summary>
+    private static StoredPlan? FallbackPlan(PlanStore store, ModelInfo model)
+    {
+        var pid = Environment.ProcessId;
+        if (store.LatestOfProcess(pid) is not { } latest)
+        {
+            return null;
+        }
+
+        var unsavedKey = CheckpointStore.DrawingKey($"unsaved-{pid.ToString(CultureInfo.InvariantCulture)}-{latest.Drawing}");
+        if (!string.Equals(Path.GetFileNameWithoutExtension(latest.File), unsavedKey, StringComparison.OrdinalIgnoreCase)
+            || model.UnsavedTitles.Contains(latest.Drawing))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            if (latest.SavedUtc < new DateTimeOffset(process.StartTime.ToUniversalTime(), TimeSpan.Zero))
+            {
+                return null;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            return null;
+        }
+
+        var sameName = string.Equals(latest.Drawing, model.Title, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(latest.Drawing, Path.GetFileNameWithoutExtension(model.Title), StringComparison.OrdinalIgnoreCase);
+        return sameName || model.OpenProjects == 1 ? latest : null;
+    }
+
+    /// <summary>What check_model needs to know about the model and the other open models (read in the API context).</summary>
+    private sealed record ModelInfo(string Key, string Title, HashSet<string> UnsavedTitles, int OpenProjects)
+    {
+        public static ModelInfo Of(Document document)
+        {
+            var unsaved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var projects = 0;
+            foreach (Document open in document.Application.Documents)
+            {
+                if (open.IsLinked || open.IsFamilyDocument)
+                {
+                    continue;
+                }
+
+                projects++;
+                if (string.IsNullOrEmpty(open.PathName))
+                {
+                    unsaved.Add(open.Title);
+                }
+            }
+
+            return new ModelInfo(PlanKey(document), DrawingDirectory.Title(document), unsaved, projects);
+        }
+    }
 }

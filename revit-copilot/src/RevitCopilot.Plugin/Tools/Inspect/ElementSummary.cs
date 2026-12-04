@@ -619,13 +619,20 @@ public static class ElementSummary
 
         if (detailed && placed && area > 1e-6)
         {
-            json["boundary"] = RoomBoundary(room);
+            json["boundary"] = RoomBoundary(room, out var truncated);
+            if (truncated)
+            {
+                json["boundaryTruncated"] = true;
+            }
         }
     }
 
-    private static JsonArray RoomBoundary(Room room)
+    // The room's boundary loops (start point of each segment), at most 200 points in all.
+    private static JsonArray RoomBoundary(Room room, out bool truncated)
     {
+        const int maxPoints = 200;
         var loops = new JsonArray();
+        truncated = false;
         try
         {
             var segments = room.GetBoundarySegments(new SpatialElementBoundaryOptions());
@@ -637,19 +644,30 @@ public static class ElementSummary
             var points = 0;
             foreach (var loop in segments)
             {
+                if (points >= maxPoints)
+                {
+                    truncated = true;
+                    break;
+                }
+
                 var corners = new JsonArray();
                 foreach (var segment in loop)
                 {
-                    if (points++ >= 200)
+                    if (points >= maxPoints)
                     {
+                        truncated = true;
                         break;
                     }
 
+                    points++;
                     var start = segment.GetCurve().GetEndPoint(0);
                     corners.Add(RevitUnits.PointInput(start));
                 }
 
-                loops.Add(corners);
+                if (corners.Count > 0)
+                {
+                    loops.Add(corners);
+                }
             }
         }
         catch (Autodesk.Revit.Exceptions.ApplicationException ex)
@@ -842,7 +860,16 @@ public static class ElementSummary
     {
         try
         {
-            json["value"] = dimension.ValueString;
+            // ValueString is null for spot dimensions and for strings of more than one segment: list the segments then.
+            if (dimension.ValueString is { } value)
+            {
+                json["value"] = value;
+            }
+            else if (dimension.NumberOfSegments > 1)
+            {
+                json["segments"] = dimension.NumberOfSegments;
+                json["values"] = new JsonArray([.. dimension.Segments.Cast<DimensionSegment>().Select(s => (JsonNode?)s.ValueString)]);
+            }
         }
         catch (Autodesk.Revit.Exceptions.ApplicationException)
         {

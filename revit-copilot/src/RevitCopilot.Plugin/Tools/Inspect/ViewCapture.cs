@@ -106,8 +106,9 @@ public static class ViewCapture
     }
 
     /// <summary>
-    /// What the picture shows: {id, name, kind, scale, level, detailLevel, crop {active, min, max, width, depth} in model
-    /// coordinates, sheet number for sheets}.
+    /// What the picture shows: {id, name, kind, scale, level, detailLevel, crop, sheet number for sheets}. Plans (and 3D):
+    /// crop {active, min, max, width, depth} in model coordinates; elevations / sections / details: crop {active, left, right,
+    /// width, height, viewDepth, bottom, top} measured along the view's own axes.
     /// </summary>
     public static JsonObject Facts(View view)
     {
@@ -165,6 +166,27 @@ public static class ViewCapture
                 return new JsonObject { ["active"] = false, ["note"] = "No crop region: the picture fits everything visible in the view." };
             }
 
+            if (view.ViewType is ViewType.Elevation or ViewType.Section or ViewType.Detail)
+            {
+                // The crop box is in the view's own axes: X right on screen, Y up, Z towards the user. Model-axis spans
+                // would mix the clip depth into the width (east/west elevations) or both (skewed sections).
+                var transform = box.Transform;
+                var left = transform.OfPoint(new XYZ(box.Min.X, box.Min.Y, box.Max.Z));
+                var right = transform.OfPoint(new XYZ(box.Max.X, box.Min.Y, box.Max.Z));
+                var (low, high) = ElementSummary.ModelExtents(box);
+                return new JsonObject
+                {
+                    ["active"] = true,
+                    ["left"] = RevitUnits.Point(left),
+                    ["right"] = RevitUnits.Point(right),
+                    ["width"] = RevitUnits.Length(box.Max.X - box.Min.X),
+                    ["height"] = RevitUnits.Length(box.Max.Y - box.Min.Y),
+                    ["viewDepth"] = RevitUnits.Length(box.Max.Z - box.Min.Z),
+                    ["bottom"] = RevitUnits.Length(low.Z),
+                    ["top"] = RevitUnits.Length(high.Z),
+                };
+            }
+
             var (min, max) = ElementSummary.ModelExtents(box);
             var json = new JsonObject
             {
@@ -174,7 +196,7 @@ public static class ViewCapture
                 ["width"] = RevitUnits.Length(max.X - min.X),
                 ["depth"] = RevitUnits.Length(max.Y - min.Y),
             };
-            if (view.ViewType is ViewType.Elevation or ViewType.Section or ViewType.Detail or ViewType.ThreeD)
+            if (view.ViewType is ViewType.ThreeD)
             {
                 json["bottom"] = RevitUnits.Length(min.Z);
                 json["top"] = RevitUnits.Length(max.Z);
@@ -193,9 +215,18 @@ public static class ViewCapture
     {
         try
         {
-            if (view.CropBoxActive && view.CropBox is { } box)
+            if (view is not ViewSheet && view.CropBoxActive && view.CropBox is { } box)
             {
                 return box.Max.Y - box.Min.Y > box.Max.X - box.Min.X;
+            }
+
+            // No crop region (and sheets): the view's extent on paper.
+            var outline = view.Outline;
+            var width = outline.Max.U - outline.Min.U;
+            var height = outline.Max.V - outline.Min.V;
+            if (width > 1e-9 || height > 1e-9)
+            {
+                return height > width;
             }
         }
         catch (Autodesk.Revit.Exceptions.ApplicationException)

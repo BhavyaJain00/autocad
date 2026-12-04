@@ -131,6 +131,7 @@ internal static class PdfExporter
         }
 
         var failed = new List<string>();
+        var pages = 0;
         foreach (var (stem, batch) in batches)
         {
             var name = FreeName(folder, stem, reserved);
@@ -150,6 +151,7 @@ internal static class PdfExporter
             if (File.Exists(path))
             {
                 files.Add(path);
+                pages += batch.Count;
             }
 
             if (!ok || !File.Exists(path))
@@ -167,13 +169,12 @@ internal static class PdfExporter
         {
             ["file"] = files[0],
             ["folder"] = folder,
-            ["pages"] = views.Count,
+            ["files"] = ViewText.Strings(files),
+            ["combined"] = combine,
+            ["batches"] = batches.Count,
+            ["pages"] = pages,
             ["items"] = ViewText.Strings(views.Select(Label)),
         };
-        if (files.Count > 1)
-        {
-            result["files"] = ViewText.Strings(files);
-        }
 
         if (failed.Count > 0)
         {

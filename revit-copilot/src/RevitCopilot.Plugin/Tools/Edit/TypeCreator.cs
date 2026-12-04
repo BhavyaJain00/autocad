@@ -102,7 +102,20 @@ internal static class TypeCreator
         }
 
         var types = TypesOf(document, category);
-        var existing = types.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        // Family types: resolve 'from' first, so a type of that name in ANOTHER family is not taken for it (type names are
+        // unique only within a family).
+        ElementType? given = null;
+        if (item["from"] is { } givenNode)
+        {
+            given = EditSupport.FindByNameOrId(types, givenNode)
+                ?? throw new ToolException($"{where}.from: no {category} type '{EditSupport.Show(givenNode)}'. Existing: {EditSupport.ListForMessage(types.Select(EditSupport.TypeLabel), 15)}.");
+        }
+
+        var candidates = given is FamilySymbol fromSymbol
+            ? types.Where(type => type is FamilySymbol symbol && symbol.Family.Id == fromSymbol.Family.Id)
+            : types;
+        var existing = candidates.FirstOrDefault(type => string.Equals(type.Name, name, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
         {
             var summary = Summarize(existing, category);
@@ -112,10 +125,9 @@ internal static class TypeCreator
         }
 
         ElementType source;
-        if (item["from"] is { } fromNode)
+        if (given is not null)
         {
-            source = EditSupport.FindByNameOrId(types, fromNode)
-                ?? throw new ToolException($"{where}.from: no {category} type '{EditSupport.Show(fromNode)}'. Existing: {EditSupport.ListForMessage(types.Select(EditSupport.TypeLabel), 15)}.");
+            source = given;
         }
         else
         {

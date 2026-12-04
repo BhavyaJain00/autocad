@@ -44,6 +44,13 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
     public const string TransactionPrefix = "AI Copilot: ";
 
     private static readonly AsyncLocal<string?> ExpectedDrawing = new();
+
+    // Execute stops taking more items after this long, so Revit can repaint and take input between batches.
+    private static readonly TimeSpan ExecuteSlice = TimeSpan.FromSeconds(1);
+
+    // An item waiting this soon after an Execute ended still counts as waiting behind the copilot's own work.
+    private static readonly TimeSpan OwnWorkGrace = TimeSpan.FromSeconds(3);
+
     private static RevitDispatcher? _current;
 
     private readonly Lock _gate = new();
@@ -54,15 +61,26 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
     private readonly List<TaskCompletionSource> _idleWaiters = [];
     private UIApplication? _uiApplication;
     private int _executing;
+    private int _modalDepth;
+    private long _lastExecutedAt;
     private volatile bool _closed;
+    private volatile IntPtr _mainWindow;
+    private bool _mainWindowConfirmed;
 
     private RevitDispatcher(UIControlledApplication application)
     {
         _application = application;
         _mainThreadId = Environment.CurrentManagedThreadId;
+        _mainWindow = ReadMainWindow();
         _event = ExternalEvent.Create(this);
         application.Idling += OnIdling;
     }
+
+    /// <summary>
+    /// Longest an item may wait while the copilot's own earlier items keep Revit busy (a long Watch-mode write); past
+    /// it the item fails as busy.
+    /// </summary>
+    public static TimeSpan MaxOwnWorkWait { get; } = TimeSpan.FromMinutes(10);
 
     /// <summary>The dispatcher of this Revit session (null before start-up).</summary>
     public static RevitDispatcher? Current => Volatile.Read(ref _current);
@@ -76,23 +94,30 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
     /// <summary>True when the caller is on Revit's main thread.</summary>
     public bool IsMainThread => Environment.CurrentManagedThreadId == _mainThreadId;
 
-    /// <summary>True while an item runs inside the API context (on the main thread).</summary>
-    public bool IsInApiContext => IsMainThread && Volatile.Read(ref _executing) > 0;
+    /// <summary>
+    /// True while an item runs inside the API context (on the main thread), and not inside a modal Revit loop such as
+    /// <c>Selection.PickPoint</c> (see <see cref="EnterModal"/>).
+    /// </summary>
+    public bool IsInApiContext => IsMainThread && Volatile.Read(ref _executing) > 0 && Volatile.Read(ref _modalDepth) == 0;
+
+    /// <summary>
+    /// Marks a modal Revit loop (PickPoint) run from an item: until disposed, calls that arrive on the main thread are
+    /// queued for the next external event instead of running inline inside the loop, where the API is not usable.
+    /// </summary>
+    internal IDisposable EnterModal()
+    {
+        Interlocked.Increment(ref _modalDepth);
+        return new ModalScope(this);
+    }
 
     /// <summary>True while a modal dialog is open in Revit (its main window is disabled). Any thread.</summary>
     public bool IsModal
     {
         get
         {
-            try
-            {
-                var window = _application.MainWindowHandle;
-                return window != IntPtr.Zero && !IsWindowEnabled(window);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
+            // Only the handle cached on the main thread: the Revit API is not called from other threads.
+            var window = _mainWindow;
+            return window != IntPtr.Zero && !IsWindowEnabled(window);
         }
     }
 
@@ -102,19 +127,17 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
     /// <summary>The UIApplication, once Revit has called the dispatcher (the first idle or item).</summary>
     public UIApplication? UiApplication => Volatile.Read(ref _uiApplication);
 
-    /// <summary>Revit's main window handle (owner for the copilot's own windows).</summary>
+    /// <summary>Revit's main window handle (owner for the copilot's own windows). Any thread (cached on the main thread).</summary>
     public IntPtr MainWindowHandle
     {
         get
         {
-            try
+            if (_mainWindow == IntPtr.Zero && IsMainThread)
             {
-                return _application.MainWindowHandle;
+                _mainWindow = ReadMainWindow();
             }
-            catch (Exception)
-            {
-                return IntPtr.Zero;
-            }
+
+            return _mainWindow;
         }
     }
 
@@ -161,12 +184,19 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
         }
 
         var item = new WorkItem<T>(func, cancellationToken);
+
+        // Arm before the item is visible to Execute, so Run (on the main thread) always sees the timer and registration.
+        item.Arm(StartTimeout, BusyMessage, IsOwnWorkRunning);
+        if (item.Task.IsCompleted)
+        {
+            return item.Task;
+        }
+
         lock (_gate)
         {
             _queue.Enqueue(item);
         }
 
-        item.Arm(StartTimeout, BusyMessage);
         Raise();
         return item.Task;
     }
@@ -234,11 +264,17 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentNullException.ThrowIfNull(write);
-        return InvokeAsync(app => RunWrite(app, RequireDocument(app), title, write), cancellationToken);
+        return InvokeAsync(app => RunWrite(app, RequireDocument(app), title, write, cancellationToken), cancellationToken);
     }
 
     /// <summary>Runs <paramref name="write"/> on <paramref name="document"/> as one undo step. API context only.</summary>
-    public static T RunWrite<T>(UIApplication app, Document document, string title, Func<WriteScope, T> write)
+    /// <param name="app">The Revit application.</param>
+    /// <param name="document">The document to change.</param>
+    /// <param name="title">Undo step name (after <see cref="TransactionPrefix"/>).</param>
+    /// <param name="write">The change.</param>
+    /// <param name="cancellationToken">The call's token: <see cref="WriteScope.Checkpoint"/> throws when it is cancelled,
+    /// which rolls the whole write back.</param>
+    public static T RunWrite<T>(UIApplication app, Document document, string title, Func<WriteScope, T> write, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(write);
@@ -253,13 +289,17 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
         }
 
         var name = TransactionPrefix + Shorten(title);
+
+        // Tells the undo history that everything committed until this group ends is ONE copilot undo step (Revit keeps
+        // one undo item for an assimilated group, whatever its inner transactions are called).
+        using var undoMark = RevitCopilot.Plugin.Recovery.UndoHistory.TrackWrite(document, name);
         using var group = new TransactionGroup(document, name);
         if (group.Start() != TransactionStatus.Started)
         {
             throw new ToolException("Revit did not allow a change right now (an edit mode may be active). Ask the user to finish or cancel it (Esc), then try again.");
         }
 
-        var scope = new WriteScope(app, document, name);
+        var scope = new WriteScope(app, document, name, cancellationToken);
         try
         {
             scope.Begin();
@@ -309,7 +349,16 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
     /// Completes on Revit's next Idling event (Revit has caught up, for example after a posted command ran).
     /// </summary>
     /// <exception cref="TimeoutException">No idle notification arrived within <paramref name="timeout"/>.</exception>
-    public async Task NextIdleAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    public Task NextIdleAsync(TimeSpan timeout, CancellationToken cancellationToken = default) =>
+        ArmNextIdle(timeout, cancellationToken);
+
+    /// <summary>
+    /// Like <see cref="NextIdleAsync"/>, but the waiter is registered NOW: call it inside an item (for example right after
+    /// requesting a view change) and await the returned task after the item, so an Idling that comes before the caller
+    /// resumes is not missed.
+    /// </summary>
+    /// <exception cref="TimeoutException">No idle notification arrived within <paramref name="timeout"/> (from now).</exception>
+    public Task ArmNextIdle(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
@@ -317,6 +366,11 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
             _idleWaiters.Add(waiter);
         }
 
+        return WaitForIdleAsync(waiter, timeout, cancellationToken);
+    }
+
+    private async Task WaitForIdleAsync(TaskCompletionSource waiter, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         try
         {
             await waiter.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
@@ -335,9 +389,19 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
     {
         Volatile.Write(ref _uiApplication, app);
         Interlocked.Increment(ref _executing);
+        var more = false;
         try
         {
-            while (true)
+            // Only the items queued when Revit called us, and at most about ExecuteSlice of work: items that arrive
+            // meanwhile run in the next call, so Revit repaints and takes input (Esc) in between.
+            int budget;
+            lock (_gate)
+            {
+                budget = _queue.Count;
+            }
+
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (budget-- > 0 && clock.Elapsed < ExecuteSlice)
             {
                 WorkItem? item;
                 lock (_gate)
@@ -358,7 +422,17 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
         }
         finally
         {
+            Volatile.Write(ref _lastExecutedAt, Environment.TickCount64);
             Interlocked.Decrement(ref _executing);
+            lock (_gate)
+            {
+                more = _queue.Count > 0;
+            }
+        }
+
+        if (more && !_closed)
+        {
+            Raise();
         }
     }
 
@@ -428,6 +502,17 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
             Volatile.Write(ref _uiApplication, app);
         }
 
+        // Main thread: (re)read Revit's main window once it surely exists (the first idle), and whenever it is unknown.
+        if (!_mainWindowConfirmed || _mainWindow == IntPtr.Zero)
+        {
+            var window = ReadMainWindow();
+            if (window != IntPtr.Zero)
+            {
+                _mainWindow = window;
+                _mainWindowConfirmed = true;
+            }
+        }
+
         TaskCompletionSource[] waiters;
         bool pending;
         lock (_gate)
@@ -449,6 +534,25 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
         }
     }
 
+    // Main thread only (Revit API).
+    private IntPtr ReadMainWindow()
+    {
+        try
+        {
+            return _application.MainWindowHandle;
+        }
+        catch (Exception)
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    // Any thread: true while the copilot's own items run on Revit's main thread (or did a moment ago), so a waiting
+    // item is queued behind them rather than blocked by a dialog or an edit mode.
+    private bool IsOwnWorkRunning() =>
+        Volatile.Read(ref _executing) > 0 ||
+        Environment.TickCount64 - Volatile.Read(ref _lastExecutedAt) < (long)OwnWorkGrace.TotalMilliseconds;
+
     private string BusyMessage() => IsModal
         ? "Revit is busy: a dialog is open in Revit. Ask the user to close it, then try again."
         : "Revit is busy (the user may be sketching, placing an element, editing a family or in another command, or Revit is still working). Ask the user to finish or cancel it (Esc twice), then try again.";
@@ -463,6 +567,19 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowEnabled(IntPtr hWnd);
 
+    private sealed class ModalScope(RevitDispatcher owner) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                Interlocked.Decrement(ref owner._modalDepth);
+            }
+        }
+    }
+
     private abstract class WorkItem
     {
         private const int Pending = 0;
@@ -473,6 +590,8 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
         public bool TryBegin() => Interlocked.CompareExchange(ref _state, Started, Pending) == Pending;
 
         public bool TryAbandon() => Interlocked.CompareExchange(ref _state, Abandoned, Pending) == Pending;
+
+        protected bool IsPending => Volatile.Read(ref _state) == Pending;
 
         public abstract void Run(UIApplication app);
 
@@ -500,8 +619,14 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
 
         public Task<T> Task => _completion.Task;
 
-        public void Arm(TimeSpan startTimeout, Func<string> busyMessage)
+        public void Arm(TimeSpan startTimeout, Func<string> busyMessage, Func<bool> ownWorkRunning)
         {
+            // Timer first (assigned before it can fire), cancellation last: Register may run the callback right away on
+            // an already-cancelled token, and Cleanup must then find the timer.
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            _timer = new Timer(_ => OnStartTimeout(startTimeout, busyMessage, ownWorkRunning, waited), null, Timeout.Infinite, Timeout.Infinite);
+            _timer.Change(startTimeout, Timeout.InfiniteTimeSpan);
+
             if (_cancellationToken.CanBeCanceled)
             {
                 _registration = _cancellationToken.Register(() =>
@@ -513,19 +638,44 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
                     }
                 });
             }
+        }
 
-            _timer = new Timer(
-                _ =>
+        private void OnStartTimeout(TimeSpan startTimeout, Func<string> busyMessage, Func<bool> ownWorkRunning, System.Diagnostics.Stopwatch waited)
+        {
+            if (!IsPending)
+            {
+                return;
+            }
+
+            string message;
+            if (ownWorkRunning())
+            {
+                // Queued behind the copilot's own long item (e.g. a Watch-mode write), not blocked by the user: wait on.
+                if (waited.Elapsed < MaxOwnWorkWait)
                 {
-                    if (TryAbandon())
+                    try
                     {
-                        _completion.TrySetException(new RevitBusyException(busyMessage()));
-                        Cleanup();
+                        _timer?.Change(startTimeout, Timeout.InfiniteTimeSpan);
+                        return;
                     }
-                },
-                null,
-                startTimeout,
-                Timeout.InfiniteTimeSpan);
+                    catch (ObjectDisposedException)
+                    {
+                        return; // Started or abandoned meanwhile.
+                    }
+                }
+
+                message = "Revit is still running another AI Copilot step (a long change). Try again in a moment.";
+            }
+            else
+            {
+                message = busyMessage();
+            }
+
+            if (TryAbandon())
+            {
+                _completion.TrySetException(new RevitBusyException(message));
+                Cleanup();
+            }
         }
 
         public override void Run(UIApplication app)
@@ -578,13 +728,24 @@ public sealed class WriteScope
     private readonly string _name;
     private Transaction? _transaction;
     private int _steps;
+    private TimeSpan _paused;
 
-    internal WriteScope(UIApplication app, Document document, string name)
+    internal WriteScope(UIApplication app, Document document, string name, CancellationToken cancellationToken = default)
     {
         Application = app;
         Document = document;
         _name = name;
+        CancellationToken = cancellationToken;
     }
+
+    /// <summary>
+    /// Most total Watch-mode pause per write: Revit's window does not take input during a write, and Windows shows it as
+    /// "Not Responding" after about 5 s; past this the rest of the write runs at full speed.
+    /// </summary>
+    public static TimeSpan MaxTotalPause { get; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The call's cancellation token (Stop): <see cref="Checkpoint"/> throws when it is cancelled.</summary>
+    public CancellationToken CancellationToken { get; }
 
     /// <summary>The Revit application.</summary>
     public UIApplication Application { get; }
@@ -600,33 +761,61 @@ public sealed class WriteScope
     public IReadOnlyList<string> Warnings => _collector.Warnings;
 
     /// <summary>
+    /// Every warning Revit reported during this write, in order and with repeats (one entry per occurrence), for
+    /// attributing warnings to the step that caused them (compare <c>Count</c> before and after a step).
+    /// </summary>
+    public IReadOnlyList<string> WarningLog => _collector.Log;
+
+    /// <summary>
     /// Pause between visible steps of <see cref="Checkpoint"/> (Watch mode); zero = no pause. Set by the tool from the
     /// panel's Watch / Fast switch.
     /// </summary>
     public TimeSpan StepPause { get; set; }
 
     /// <summary>
-    /// Commits what was done so far (still one undo step: the whole write is one transaction group), redraws the active
-    /// view so the user sees it, waits <see cref="StepPause"/>, and starts the next transaction.
+    /// Watch mode: commits what was done so far (still one undo step: the whole write is one transaction group), redraws
+    /// the active view so the user sees it, waits <see cref="StepPause"/>, and starts the next transaction. Fast mode
+    /// (no pause), a model that is not the active one, or after <see cref="MaxTotalPause"/> of pauses: only regenerates.
+    /// Throws when the call was stopped, which rolls the whole write back.
     /// </summary>
     /// <exception cref="ToolException">Revit rejected the changes so far.</exception>
+    /// <exception cref="OperationCanceledException">The call was stopped (<see cref="CancellationToken"/>).</exception>
     public void Checkpoint()
     {
+        CancellationToken.ThrowIfCancellationRequested();
+        var ui = UiDocument;
+        if (StepPause <= TimeSpan.Zero || ui is null || _paused >= MaxTotalPause)
+        {
+            Document.Regenerate();
+            return;
+        }
+
         CommitCurrent();
         try
         {
-            UiDocument?.RefreshActiveView();
+            ui.RefreshActiveView();
         }
         catch (Exception ex)
         {
             CopilotLog.Warn("Could not refresh the active view", ex);
         }
 
-        if (StepPause > TimeSpan.Zero)
-        {
-            Thread.Sleep(StepPause);
-        }
+        var pause = StepPause < MaxTotalPause - _paused ? StepPause : MaxTotalPause - _paused;
+        _paused += pause;
+        Thread.Sleep(pause);
+        CancellationToken.ThrowIfCancellationRequested();
+        Begin();
+    }
 
+    /// <summary>
+    /// Commits what was done so far and starts the next transaction, without redrawing or pausing (Fast mode): Revit's
+    /// failures (errors and warnings) of the step surface here, so they can be attributed to that step. Still one undo
+    /// step: the whole write is one transaction group.
+    /// </summary>
+    /// <exception cref="ToolException">Revit rejected the changes so far.</exception>
+    public void CommitStep()
+    {
+        CommitCurrent();
         Begin();
     }
 
@@ -710,6 +899,8 @@ public sealed class WriteScope
 
         public List<string> Errors { get; } = [];
 
+        public List<string> Log { get; } = [];
+
         public FailureProcessingResult PreprocessFailures(FailuresAccessor failuresAccessor)
         {
             var hasError = false;
@@ -718,6 +909,7 @@ public sealed class WriteScope
                 var text = failure.GetDescriptionText();
                 if (failure.GetSeverity() == FailureSeverity.Warning)
                 {
+                    Log.Add(text);
                     if (!Warnings.Contains(text))
                     {
                         Warnings.Add(text);

@@ -49,11 +49,12 @@ public sealed class ComposerFeaturesTests : IDisposable
     // ------------------------------------------------------------------ pure text
 
     [Fact]
-    public void Point_tokens_carry_feet_inches_and_drawing_units()
+    public void Point_tokens_carry_feet_inches_and_inches()
     {
-        Assert.Equal("[point 12'-6\",30'-0\" (150,360)]", InteractionText.PointToken(new PickedPoint(150, 360, 0, "12'-6\"", "30'-0\"")));
-        Assert.Equal("[point (1.25,-3)]", InteractionText.PointToken(new PickedPoint(1.2500001, -3)));
-        Assert.Equal("[point (0,0)] [point (2,0)]", InteractionText.PointTokens([new PickedPoint(-0.001, 0), new PickedPoint(2, 0)]));
+        // Points are in feet; the bracketed pair is in inches (bare numbers are inches in every tool).
+        Assert.Equal("[point 12'-6\",30'-0\" (150,360)]", InteractionText.PointToken(new PickedPoint(12.5, 30, 0, "12'-6\"", "30'-0\"")));
+        Assert.Equal("[point (15,-36)]", InteractionText.PointToken(new PickedPoint(1.2500001, -3)));
+        Assert.Equal("[point (0,0)] [point (24,0)]", InteractionText.PointTokens([new PickedPoint(-0.0001, 0), new PickedPoint(2, 0)]));
     }
 
     [Theory]
@@ -142,7 +143,7 @@ public sealed class ComposerFeaturesTests : IDisposable
         interaction.NextResult = new PickResult
         {
             Status = PickStatus.Picked,
-            Points = [new PickedPoint(150, 360, 0, "12'-6\"", "30'-0\"")],
+            Points = [new PickedPoint(12.5, 30, 0, "12'-6\"", "30'-0\"")],
         };
 
         var pick = vm.PickPointAsync();

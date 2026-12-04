@@ -51,7 +51,7 @@ internal static class HostedBuilder
             throw item.FieldError("head", $"the head ({RevitUnits.FeetInchText(head)}) must be above the sill ({RevitUnits.FeetInchText(sill)}).");
         }
 
-        var z = level.Elevation;
+        var z = ModelSession.Z(level);
         var opening = doc.Create.NewOpening(wall, new XYZ(p1.X, p1.Y, z + sill), new XYZ(p2.X, p2.Y, z + head))
             ?? throw item.Error("Revit did not cut the opening. Check that both points lie within the wall and sill/head within its height.");
         session.Created(opening.Id);
@@ -95,8 +95,9 @@ internal static class HostedBuilder
 
         var kind = isDoor ? SymbolKind.Door : SymbolKind.Window;
         var choice = TypeFinder.Symbol(session, item, kind);
+        CheckFits(item, curve, parameter, choice.InstanceWidth ?? TypeFinder.Size(choice.Symbol, kind.Width) ?? 0);
         TypeFinder.Activate(doc, choice.Symbol);
-        var instance = doc.Create.NewFamilyInstance(new XYZ(onWall.X, onWall.Y, level.Elevation), choice.Symbol, wall, level, StructuralType.NonStructural)
+        var instance = doc.Create.NewFamilyInstance(new XYZ(onWall.X, onWall.Y, ModelSession.Z(level)), choice.Symbol, wall, level, StructuralType.NonStructural)
             ?? throw item.Error($"Revit did not place the {item.Type} in wall {RevitIds.Text(wall.Id)}.");
         session.Created(instance.Id);
         TypeFinder.SizeInstance(item, instance, kind, choice);
@@ -340,6 +341,31 @@ internal static class HostedBuilder
         wall.Location is LocationCurve { Curve: { } curve }
             ? curve
             : throw item.FieldError("wall", $"wall {RevitIds.Text(wall.Id)} has no location line.");
+
+    /// <summary>
+    /// The insert centred at <paramref name="parameter"/> must lie within the wall: projecting <c>at</c> clamps to the
+    /// wall's ends, so a point past an end (or nearer to it than half the width) would leave the opening hanging off.
+    /// </summary>
+    private static void CheckFits(ItemArgs item, Curve curve, double parameter, double width)
+    {
+        var length = curve.Length;
+        var s = curve.ComputeNormalizedParameter(parameter) * length;
+        var half = width / 2.0;
+        if (s >= half - ModelSession.Tolerance && s <= length - half + ModelSession.Tolerance &&
+            (half > 0 || (s > ModelSession.Tolerance && s < length - ModelSession.Tolerance)))
+        {
+            return;
+        }
+
+        var start = RevitUnits.PointInput(ModelSession.Flat(curve.GetEndPoint(0)));
+        var end = RevitUnits.PointInput(ModelSession.Flat(curve.GetEndPoint(1)));
+        var range = length >= width
+            ? $"its centre must be {RevitUnits.FeetInchText(half)} to {RevitUnits.FeetInchText(length - half)} from the wall's start"
+            : $"it is wider ({RevitUnits.FeetInchText(width)}) than the wall";
+        throw item.FieldError(
+            "at",
+            $"the {item.Type} does not fit inside the wall there: 'at' lands {RevitUnits.FeetInchText(s)} from the start of the wall (from {start} to {end}, {RevitUnits.FeetInchText(length)} long); {range}. Move 'at' along the wall, or give wall (id) of the right wall.");
+    }
 
     private static XYZ OnCurve(ItemArgs item, Curve curve, XYZ point) => OnCurve(item, curve, point, out _);
 

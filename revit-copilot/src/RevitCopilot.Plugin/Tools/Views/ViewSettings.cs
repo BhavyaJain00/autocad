@@ -213,6 +213,13 @@ internal static class ViewSettings
                 view.Scale = ratio;
             }
 
+            if (view.Scale != ratio)
+            {
+                // Revit ignored the set instead of throwing.
+                notes.Add($"'{view.Name}': scale {ViewText.ScaleText(ratio)} not set (it stays {ViewText.ScaleText(view.Scale)}). Its view template may control the scale: remove the template (template \"none\") or change the template.");
+                return false;
+            }
+
             return true;
         }
         catch (Exception ex) when (ViewLookup.IsRevitError(ex))
@@ -229,7 +236,7 @@ internal static class ViewSettings
     /// <exception cref="ToolException">The view cannot be cropped or the rectangle is empty.</exception>
     public static void SetCrop(View view, XYZ min, XYZ max)
     {
-        BoundingBoxXYZ current;
+        BoundingBoxXYZ? current;
         try
         {
             current = view.CropBox;
@@ -237,6 +244,12 @@ internal static class ViewSettings
         catch (Exception ex) when (ViewLookup.IsRevitError(ex))
         {
             throw new ToolException($"'{view.Name}' cannot be cropped ({ex.Message.Trim()}).");
+        }
+
+        if (current is null)
+        {
+            // Revit returns null for views that do not support cropping (drafting views, legends, schedules ...).
+            throw new ToolException($"'{view.Name}' ({ViewLookup.TypeLabel(view.ViewType)}) has no crop region.");
         }
 
         var inverse = current.Transform.Inverse;
@@ -361,10 +374,18 @@ internal static class ViewSettings
     {
         var count = 0;
         var refused = new List<string>();
+        var templateControlled = new List<string>();
+        var (modelControlled, annotationControlled) = TemplateControlsVisibility(view);
         foreach (var category in categories)
         {
             try
             {
+                if (category.CategoryType == CategoryType.Annotation ? annotationControlled : modelControlled)
+                {
+                    templateControlled.Add(category.Name);
+                    continue;
+                }
+
                 if (!view.CanCategoryBeHidden(category.Id))
                 {
                     refused.Add(category.Name);
@@ -374,14 +395,25 @@ internal static class ViewSettings
                 if (view.GetCategoryHidden(category.Id) != hidden)
                 {
                     view.SetCategoryHidden(category.Id, hidden);
+                    if (view.GetCategoryHidden(category.Id) == hidden)
+                    {
+                        count++;
+                    }
+                    else
+                    {
+                        refused.Add(category.Name);
+                    }
                 }
-
-                count++;
             }
             catch (Exception ex) when (ViewLookup.IsRevitError(ex))
             {
                 refused.Add(category.Name);
             }
+        }
+
+        if (templateControlled.Count > 0)
+        {
+            notes.Add($"'{view.Name}': did not {(hidden ? "hide" : "show")} {string.Join(", ", templateControlled)}: its view template controls Visibility/Graphics. Remove the template (template \"none\") or change the template.");
         }
 
         if (refused.Count > 0)
@@ -390,6 +422,33 @@ internal static class ViewSettings
         }
 
         return count;
+    }
+
+    // Whether the view's template controls V/G of model and of annotation categories (then the view's own settings
+    // do not count).
+    private static (bool Model, bool Annotation) TemplateControlsVisibility(View view)
+    {
+        if (view.IsTemplate || view.ViewTemplateId == ElementId.InvalidElementId || view.Document.GetElement(view.ViewTemplateId) is not View template)
+        {
+            return (false, false);
+        }
+
+        try
+        {
+            var notControlled = template.GetNonControlledTemplateParameterIds();
+            var all = template.GetTemplateParameterIds();
+            bool Controls(BuiltInParameter parameter)
+            {
+                var id = new ElementId(parameter);
+                return all.Contains(id) && !notControlled.Contains(id);
+            }
+
+            return (Controls(BuiltInParameter.VIS_GRAPHICS_MODEL), Controls(BuiltInParameter.VIS_GRAPHICS_ANNOTATION));
+        }
+        catch (Exception ex) when (ViewLookup.IsRevitError(ex))
+        {
+            return (false, false);
+        }
     }
 
     /// <summary>The built-in categories by name that exist in this model.</summary>

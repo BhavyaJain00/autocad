@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Runtime.CompilerServices;
 using System.ComponentModel;
 using System.Windows.Threading;
 using RevitCopilot.Core.Diagnostics;
@@ -53,6 +54,7 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
     private readonly IQuickAskHost _host;
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _hideTimer;
+    private readonly ConditionalWeakTable<ChatViewModel, string> _chatNotes = new();
     private ChatViewModel? _chat;
     private QuickAskMessage? _message;
     private UserMessageItem? _userItem;
@@ -65,6 +67,8 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
     private int _undoCalls;
     private bool _isPointerOver;
     private CancellationTokenSource? _undoCts;
+    private QuickAskUndoMark? _startMark;
+    private QuickAskUndoMark? _endMark;
     private bool _disposed;
 
     /// <summary>Creates the bubble's view model.</summary>
@@ -135,7 +139,8 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
     /// <summary>True while a question or approval waits in the chat.</summary>
     public bool IsNeedsAnswer => State == QuickAskState.NeedsAnswer;
 
-    /// <summary>The run_commands and draw_entities calls of the request (what Undo takes back).</summary>
+    /// <summary>The request's drawing steps (what Undo takes back): its copilot steps still on Revit's Undo list when the
+    /// host knows the model's undo history, else its successful model-changing calls.</summary>
     public int UndoCalls
     {
         get => _undoCalls;
@@ -189,9 +194,15 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
         _finished = false;
         _undoStarted = false;
         UndoCalls = 0;
+        _startMark = null;
+        _endMark = null;
         _userItem = delivery == QuickAskDelivery.Started
             ? chat.Items.OfType<UserMessageItem>().LastOrDefault(i => string.Equals(i.Text, message.DisplayText, StringComparison.Ordinal))
             : null;
+        if (_userItem is not null)
+        {
+            _startMark = Mark(chat);
+        }
         chat.PropertyChanged += OnChatPropertyChanged;
         chat.Items.CollectionChanged += OnItemsChanged;
         chat.Queue.CollectionChanged += OnQueueChanged;
@@ -207,6 +218,8 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
         _finished = true;
         _chat = chat;
         _message = null;
+        _startMark = null;
+        _endMark = null;
         OnPropertiesChanged(nameof(Chat), nameof(ToolTip), nameof(ShowOpenChat));
         OpenChatCommand.NotifyCanExecuteChanged();
         Text = text;
@@ -261,12 +274,19 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
             }
         }
 
-        UndoCalls = calls;
         if (footer is not null)
         {
+            if (!_finished)
+            {
+                _endMark = Mark(chat);
+            }
+
+            UndoCalls = StepsInModel() ?? calls;
             Finish(footer.Outcome, error);
             return;
         }
+
+        UndoCalls = calls;
 
         if (chat.IsWaitingForUser)
         {
@@ -338,6 +358,7 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
         }
 
         var calls = UndoCalls;
+        var request = new QuickAskUndoRequest(calls, _startMark, _endMark);
         _undoStarted = true;
         _hideTimer.Stop();
         Text = "Undoing...";
@@ -346,7 +367,7 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
         QuickAskUndoResult result;
         try
         {
-            result = await _host.UndoAsync(chat, calls, _undoCts.Token);
+            result = await _host.UndoAsync(chat, request, _undoCts.Token);
         }
         catch (Exception ex)
         {
@@ -359,6 +380,13 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
             _undoCts = null;
         }
 
+        if (!string.IsNullOrWhiteSpace(result.ChatNote))
+        {
+            // The chat's AI still knows the element ids of the undone calls: tell it before its next Quick Ask turn.
+            var note = PeekChatNote(chat) is { } earlier ? earlier + "\n" + result.ChatNote : result.ChatNote;
+            _chatNotes.AddOrUpdate(chat, note);
+        }
+
         if (_disposed || !ReferenceEquals(chat, _chat))
         {
             return;
@@ -366,15 +394,69 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
 
         if (result.Success)
         {
-            Text = QuickAskText.Undone(calls);
+            Text = QuickAskText.Undone(result.Undone > 0 ? result.Undone : calls);
             State = QuickAskState.Undone;
             StartHideTimer(DoneVisibleFor);
+        }
+        else if (result.Undone > 0)
+        {
+            // Part of the request was taken back: say how much, and why it stopped.
+            Text = QuickAskText.Shorten(QuickAskText.PartlyUndone(result.Undone, Math.Max(calls, result.Undone)) + ": " + result.Message, QuickAskText.MaxStatusLength + 40);
+            State = QuickAskState.Failed;
+            StartHideTimer(ErrorVisibleFor);
         }
         else
         {
             Text = QuickAskText.Shorten("Could not undo: " + result.Message, QuickAskText.MaxStatusLength + 30);
             State = QuickAskState.Failed;
             StartHideTimer(ErrorVisibleFor);
+        }
+    }
+
+    /// <summary>What a Quick Ask Undo took back in <paramref name="chat"/> that its AI was not told yet, or null.</summary>
+    public string? PeekChatNote(ChatViewModel chat)
+    {
+        ArgumentNullException.ThrowIfNull(chat);
+        return _chatNotes.TryGetValue(chat, out var note) ? note : null;
+    }
+
+    /// <summary>Forgets the note of <paramref name="chat"/> (it went with a request).</summary>
+    public void ClearChatNote(ChatViewModel chat)
+    {
+        ArgumentNullException.ThrowIfNull(chat);
+        _chatNotes.Remove(chat);
+    }
+
+    // The chat's model's undo history now (null when the host does not know it).
+    private QuickAskUndoMark? Mark(ChatViewModel chat)
+    {
+        try
+        {
+            return _host.MarkUndo(chat);
+        }
+        catch (Exception ex)
+        {
+            CopilotLog.Warn("Quick Ask: could not read the model's undo history", ex);
+            return null;
+        }
+    }
+
+    // The request's copilot steps still on the model's Undo list (null when unknown: the activity rows count then).
+    private int? StepsInModel()
+    {
+        if (_startMark is not { } start || _endMark is not { } end)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _host.CountUndoSteps(start, end);
+        }
+        catch (Exception ex)
+        {
+            CopilotLog.Warn("Quick Ask: could not count the request's undo steps", ex);
+            return null;
         }
     }
 
@@ -466,6 +548,10 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
         {
             // A queued request starts: its message appears in the chat.
             _userItem = added.OfType<UserMessageItem>().FirstOrDefault(i => i.FromQueue && string.Equals(i.Text, message.DisplayText, StringComparison.Ordinal));
+            if (_userItem is not null && _chat is { } chat)
+            {
+                _startMark = Mark(chat);
+            }
         }
 
         Refresh();

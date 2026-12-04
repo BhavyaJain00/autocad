@@ -238,17 +238,16 @@ public sealed class PluginPipeHandler : IPipeHandler
                 return await RunHandlerAsync(spec, context, arguments, null, owner, cancellationToken).ConfigureAwait(false);
             }
 
-            // Reading needs no turn while the chat's drawing is the active one (also during another chat's command in it).
-            if (!target.IsClosed && await _dispatcher.InvokeAsync(() => DrawingDirectory.IsActive(target.Id), cancellationToken).ConfigureAwait(false))
+            // Reading needs no turn and never switches the user's active model: Revit reads a model that is not the active
+            // one (a closed one fails with a clear message). Only a read that needs the active view throws
+            // DrawingNotActiveException: then take a turn, which activates the chat's model, and read again.
+            try
             {
-                try
-                {
-                    return await RunHandlerAsync(spec, context, arguments, target.Id, owner, cancellationToken).ConfigureAwait(false);
-                }
-                catch (DrawingNotActiveException)
-                {
-                    // Another chat switched drawings in between: take a turn, which switches back.
-                }
+                return await RunHandlerAsync(spec, context, arguments, target.Id, owner, cancellationToken).ConfigureAwait(false);
+            }
+            catch (DrawingNotActiveException)
+            {
+                // Fall through to the turn below.
             }
         }
 

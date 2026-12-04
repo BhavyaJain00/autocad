@@ -25,11 +25,14 @@ public static class InteractionText
         return rounded.ToString("0.##", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>"[point 12'-6\",30'-0\" (150,360)]", or "[point (150,360)]" when the drawing has no feet-inch units.</summary>
+    /// <summary>
+    /// "[point 12'-6\",30'-0\" (150,360)]" for a point at X 12.5 ft, Y 30 ft, or "[point (150,360)]" without feet-inch text.
+    /// The bracketed pair is in INCHES (the tools read bare numbers as inches), so "150,360" can be passed as a point as is.
+    /// </summary>
     public static string PointToken(PickedPoint point)
     {
         ArgumentNullException.ThrowIfNull(point);
-        var units = $"({Number(point.X)},{Number(point.Y)})";
+        var units = $"({Number(point.X * 12)},{Number(point.Y * 12)})";
         return point.XText is { Length: > 0 } x && point.YText is { Length: > 0 } y
             ? $"[point {x},{y} {units}]"
             : $"[point {units}]";
