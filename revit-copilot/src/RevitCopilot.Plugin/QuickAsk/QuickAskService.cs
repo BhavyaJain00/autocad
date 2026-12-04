@@ -35,7 +35,42 @@ public static class QuickAskService
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(uiApplication);
         QuickAskRibbon.Attach(uiApplication);
-        if (_session is not null || app.Dispatcher is not { } dispatcher)
+        if (_session is not null || _starting || app.Dispatcher is not { } dispatcher)
+        {
+            return;
+        }
+
+        // Start is called from the first Idling event, and Revit refuses to subscribe to Idling while Idling runs
+        // ("Can not subscribe to an event during execution of that event"): attach from the copilot's external event
+        // instead, which runs right after this Idling handler returns.
+        _starting = true;
+        _stopped = false;
+        dispatcher.InvokeAsync(ui =>
+        {
+            _starting = false;
+            if (!_stopped)
+            {
+                StartSession(app, dispatcher, ui);
+            }
+
+            return true;
+        }).ContinueWith(
+            t =>
+            {
+                _starting = false;
+                CopilotLog.Error("Quick Ask could not start", t.Exception?.GetBaseException());
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
+    }
+
+    private static bool _starting;
+    private static bool _stopped;
+
+    private static void StartSession(RevitApp app, RevitDispatcher dispatcher, UIApplication uiApplication)
+    {
+        if (_session is not null)
         {
             return;
         }
@@ -66,6 +101,7 @@ public static class QuickAskService
     /// <summary>Closes the Quick Ask windows, removes the keyboard hook and releases Revit's events. API context.</summary>
     public static void Stop()
     {
+        _stopped = true;
         var session = _session;
         _session = null;
         try
