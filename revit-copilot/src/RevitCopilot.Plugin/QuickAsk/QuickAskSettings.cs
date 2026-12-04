@@ -348,8 +348,8 @@ public sealed class QuickAskOptions : ObservableObject
     /// <summary>True when <see cref="ShortcutError"/> is shown.</summary>
     public bool HasShortcutError => ShortcutError is not null;
 
-    /// <summary>"Ctrl+Shift+Space, or type AI on the command line".</summary>
-    public string ShortcutHint => $"{Shortcut}, or type AI on the command line";
+    /// <summary>"Ctrl+Shift+Space, or the Quick Ask button on the AI Copilot tab".</summary>
+    public string ShortcutHint => $"{Shortcut}, or the Quick Ask button on the AI Copilot tab";
 
     /// <summary>Puts the shortcut back to Ctrl+Shift+Space.</summary>
     public void ResetShortcut() => ShortcutText = QuickAskShortcut.Default.ToString();

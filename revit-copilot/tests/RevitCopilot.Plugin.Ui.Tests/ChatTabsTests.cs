@@ -24,7 +24,7 @@ public sealed class ChatTabsTests : IDisposable
     private const double Height = 760;
 
     private readonly string _temp;
-    private DrawingRef? _activeDrawing = new("dwg-1", "GF-plan-30x40.dwg");
+    private DrawingRef? _activeDrawing = new("dwg-1", "GF-plan-30x40.rvt");
 
     public ChatTabsTests()
     {
@@ -52,16 +52,16 @@ public sealed class ChatTabsTests : IDisposable
         var shell = CreateShell(backend);
         var a = Assert.Single(shell.Tabs);
         Assert.Equal(ChatViewModel.NewChatTitle, a.Title);
-        Assert.Equal("GF-plan-30x40.dwg", a.DrawingTitle);
+        Assert.Equal("GF-plan-30x40.rvt", a.DrawingTitle);
         Assert.True(a.IsTabSelected);
 
-        _activeDrawing = new DrawingRef("dwg-2", "FF-plan-30x40.dwg");
+        _activeDrawing = new DrawingRef("dwg-2", "FF-plan-30x40.rvt");
         var b = shell.NewTab()!;
         Assert.Same(b, shell.SelectedTab);
         Assert.False(a.IsTabSelected);
         Assert.True(b.IsTabSelected);
-        Assert.Equal("FF-plan-30x40.dwg", b.DrawingTitle);
-        Assert.Contains("FF-plan-30x40.dwg", b.DocumentText, StringComparison.Ordinal);
+        Assert.Equal("FF-plan-30x40.rvt", b.DrawingTitle);
+        Assert.Contains("FF-plan-30x40.rvt", b.DocumentText, StringComparison.Ordinal);
         Assert.Same(b.Backend, backend.ActiveSession);
 
         a.ComposerText = "Draw the ground floor plan for a 30' x 40' east-facing plot";
@@ -112,7 +112,7 @@ public sealed class ChatTabsTests : IDisposable
         var (backend, claude, _) = CreateBackend();
         var shell = CreateShell(backend);
         var a = shell.Tabs[0];
-        _activeDrawing = new DrawingRef("dwg-2", "FF-plan-30x40.dwg");
+        _activeDrawing = new DrawingRef("dwg-2", "FF-plan-30x40.rvt");
         var b = shell.NewTab()!;
         a.ComposerText = "Draw the ground floor";
         var sendA = a.SendAsync();
@@ -125,11 +125,11 @@ public sealed class ChatTabsTests : IDisposable
         var waitB = backend.DrawingQueue.EnterAsync(SessionId(b), "First floor walls", Session(b).TurnToken);
         await Sta.WaitUntil(() => b.TabState == ChatTabState.Waiting, "B waiting");
         Assert.Equal(ChatTabState.Drawing, a.TabState);
-        Assert.Equal("Drawing…", a.TabStatusText);
+        Assert.Equal("In Revit…", a.TabStatusText);
         Assert.Equal("2nd in line", b.TabStatusText);
         Assert.Equal(RevitTurnState.Waiting, b.RevitTurn.State);
         Assert.Equal("Waiting for Revit (2nd in line)...", b.ActivityText);
-        Assert.Equal("Drawing in Revit...", a.ActivityText);
+        Assert.Equal("Working in Revit...", a.ActivityText);
         Assert.Contains("2nd in line", b.TabToolTip, StringComparison.Ordinal);
 
         // Stop in B removes its waiting action from the queue; A keeps drawing.
@@ -248,12 +248,12 @@ public sealed class ChatTabsTests : IDisposable
         Assert.False(a.Plan.HasTasks);
 
         // "Always" is remembered per chat.
-        var approvalA = Session(a).RequestApprovalAsync(new ApprovalRequest { ToolName = "run_commands:Allow QSAVE", ToolTitle = "Allow QSAVE", Summary = "Save", Risk = ToolRisk.Write }, CancellationToken.None);
+        var approvalA = Session(a).RequestApprovalAsync(new ApprovalRequest { ToolName = "delete_elements:Delete 3 elements", ToolTitle = "Delete 3 elements", Summary = "Delete", Risk = ToolRisk.Write }, CancellationToken.None);
         await Sta.Settle();
         a.Items.OfType<ApprovalCardItem>().Single().AlwaysCommand.Execute(null);
         Assert.Equal(ApprovalDecision.AlwaysApprove, await approvalA);
-        Assert.Equal(ApprovalDecision.Approve, await Session(a).RequestApprovalAsync(new ApprovalRequest { ToolName = "run_commands:Allow QSAVE", ToolTitle = "Allow QSAVE", Summary = "Save", Risk = ToolRisk.Write }, CancellationToken.None));
-        var approvalB = Session(b).RequestApprovalAsync(new ApprovalRequest { ToolName = "run_commands:Allow QSAVE", ToolTitle = "Allow QSAVE", Summary = "Save", Risk = ToolRisk.Write }, CancellationToken.None);
+        Assert.Equal(ApprovalDecision.Approve, await Session(a).RequestApprovalAsync(new ApprovalRequest { ToolName = "delete_elements:Delete 3 elements", ToolTitle = "Delete 3 elements", Summary = "Delete", Risk = ToolRisk.Write }, CancellationToken.None));
+        var approvalB = Session(b).RequestApprovalAsync(new ApprovalRequest { ToolName = "delete_elements:Delete 3 elements", ToolTitle = "Delete 3 elements", Summary = "Delete", Risk = ToolRisk.Write }, CancellationToken.None);
         await Sta.Settle();
         Assert.Single(b.Items.OfType<ApprovalCardItem>());
         Assert.False(approvalB.IsCompleted);
@@ -307,23 +307,23 @@ public sealed class ChatTabsTests : IDisposable
         var (backend, _, _) = CreateBackend();
         var shell = CreateShell(backend);
         var a = shell.Tabs[0];
-        backend.UpdateDrawings([new DrawingRef("dwg-1", "House-GF.dwg")]);
+        backend.UpdateDrawings([new DrawingRef("dwg-1", "House-GF.rvt")]);
         await Sta.Settle();
-        Assert.Equal("House-GF.dwg", a.DrawingTitle);
+        Assert.Equal("House-GF.rvt", a.DrawingTitle);
         backend.MarkDrawingClosed("dwg-1");
         await Sta.Settle();
-        Assert.Equal("House-GF.dwg (closed)", a.DrawingTitle);
+        Assert.Equal("House-GF.rvt (closed)", a.DrawingTitle);
         Assert.True(a.IsDrawingClosed);
 
         // A tab opened while no drawing is open binds to the drawing of its first tool call.
         _activeDrawing = null;
         var b = shell.NewTab()!;
         Assert.Null(Session(b).Drawing);
-        Assert.Equal("GF-plan-30x40.dwg", b.DrawingTitle);
-        Session(b).BindDrawing(new DrawingRef("dwg-7", "Site.dwg"));
+        Assert.Equal("GF-plan-30x40.rvt", b.DrawingTitle);
+        Session(b).BindDrawing(new DrawingRef("dwg-7", "Site.rvt"));
         await Sta.Settle();
-        Assert.Equal("Site.dwg", b.DrawingTitle);
-        Assert.Equal("Site.dwg", Session(b).BindDrawing(new DrawingRef("dwg-8", "Other.dwg")).Title);
+        Assert.Equal("Site.rvt", b.DrawingTitle);
+        Assert.Equal("Site.rvt", Session(b).BindDrawing(new DrawingRef("dwg-8", "Other.rvt")).Title);
         shell.Dispose();
     });
 
@@ -349,9 +349,9 @@ public sealed class ChatTabsTests : IDisposable
             ?
             [
                 new TextDone("The first floor follows the ground floor walls. Starting with the setup, then the outer walls."),
-                new ToolCallStarted("f1", "get_drawing_info", string.Empty, "revit"),
-                new ToolCallFinished("f1", true, "Architectural units (feet-inches), 2 layers"),
-                new ToolCallStarted("f2", "run_commands", "title: First floor outer walls, steps: 6 items", "revit"),
+                new ToolCallStarted("f1", "get_model_info", string.Empty, "revit"),
+                new ToolCallFinished("f1", true, "Feet and inches, levels GROUND FLOOR and FIRST FLOOR"),
+                new ToolCallStarted("f2", "create_elements", "title: First floor outer walls, items: 1 item", "revit"),
             ]
             : [new TextDone("Drawing the ground floor in stages.")];
         var pane = CreatePane(backend, theme);
@@ -361,16 +361,16 @@ public sealed class ChatTabsTests : IDisposable
         a.ComposerText = "Draw the ground floor plan for a 30' x 40' east-facing plot";
         var sendA = a.SendAsync();
 
-        _activeDrawing = new DrawingRef("dwg-2", "FF-plan-30x40.dwg");
+        _activeDrawing = new DrawingRef("dwg-2", "FF-plan-30x40.rvt");
         var b = shell.NewTab()!;
         b.ComposerText = "Draw the first floor plan";
         var sendB = b.SendAsync();
 
-        _activeDrawing = new DrawingRef("dwg-3", "Site-plan.dwg");
+        _activeDrawing = new DrawingRef("dwg-3", "Site-plan.rvt");
         var c = shell.NewTab()!;
         claude.Hold = false;
-        claude.Before = _ => [new TextDone("The drawing has the site boundary, the setbacks and the north arrow. No building is drawn yet.")];
-        c.ComposerText = "What is in this drawing?";
+        claude.Before = _ => [new TextDone("The model has the site boundary, the setbacks and the levels. No walls are built yet.")];
+        c.ComposerText = "What is in this model?";
         await c.SendAsync();
         claude.Hold = true;
 
@@ -420,7 +420,7 @@ public sealed class ChatTabsTests : IDisposable
         var backend = new CopilotBackend(
             [claude, codex],
             () => new McpServerLaunch { Command = @"C:\bridge\RevitCopilotMcp.exe", Arguments = ["--pid", "4242", "--panel"] },
-            new RevitSessionInfo(4242, "2027", "GF-plan-30x40.dwg"),
+            new RevitSessionInfo(4242, "2027", "GF-plan-30x40.rvt"),
             new CopilotSettingsStore(Path.Combine(_temp, Guid.NewGuid().ToString("N") + "-settings.json")),
             Path.Combine(_temp, "workspace"),
             () => _activeDrawing,

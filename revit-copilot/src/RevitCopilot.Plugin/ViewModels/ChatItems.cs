@@ -397,7 +397,7 @@ public sealed class QuestionCardItem : ChatItem
 
 /// <summary>
 /// Approval prompt shown before a risky Revit step, for example run_commands asking before SAVE, PURGE or ERASE ALL
-/// (title "Save the drawing (QSAVE)"). Nothing runs until the user chooses.
+/// (title "Delete 3 elements"). Nothing runs until the user chooses.
 /// </summary>
 public sealed class ApprovalCardItem : ChatItem
 {
@@ -422,10 +422,10 @@ public sealed class ApprovalCardItem : ChatItem
         ToggleDetailsCommand = new RelayCommand(() => ShowDetails = !ShowDetails);
     }
 
-    /// <summary>What needs approval ("Save the drawing (QSAVE)").</summary>
+    /// <summary>What needs approval ("Delete 3 elements").</summary>
     public string ToolTitle { get; }
 
-    /// <summary>Tool name, or "tool:title" for an approval asked inside a call ("run_commands:Save the drawing (QSAVE)").</summary>
+    /// <summary>Tool name, or "tool:title" for an approval asked inside a call ("delete_elements:Delete 3 elements").</summary>
     public string ToolName { get; }
 
     /// <summary>What will happen.</summary>
@@ -795,7 +795,7 @@ public sealed class AttachmentViewModel
 /// <summary>Formatting helpers for tool names and durations.</summary>
 public static class ToolNames
 {
-    /// <summary>"run_commands" -> "Run commands"; "mcp__revit__get_drawing_info" -> "Get drawing info".</summary>
+    /// <summary>"create_elements" -> "Create elements"; "mcp__revit__get_model_info" -> "Get model info".</summary>
     public static string Humanize(string name)
     {
         if (string.IsNullOrWhiteSpace(name))

@@ -111,7 +111,7 @@ public sealed class ToolModelTests
     [Fact]
     public void Schema_builder_clones_shared_nodes()
     {
-        var point = Schema.Point2D("P.");
+        var point = Schema.Point("P.");
         var first = Schema.Object(Schema.Req("a", point));
         var second = Schema.Object(Schema.Req("b", point));
         Assert.NotNull(first["properties"]!["a"]);

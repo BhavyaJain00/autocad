@@ -6,43 +6,43 @@ namespace RevitCopilot.Core.Panel;
 /// <summary>Where a chat session stands in the Revit turn queue.</summary>
 public enum RevitTurnState
 {
-    /// <summary>Not waiting for Revit and not drawing.</summary>
+    /// <summary>Not waiting for Revit and not working in it.</summary>
     None,
 
-    /// <summary>A drawing action of this chat waits for another chat's action to finish.</summary>
+    /// <summary>A Revit action of this chat waits for another chat's action to finish.</summary>
     Waiting,
 
-    /// <summary>This chat's action is typing into Revit now.</summary>
+    /// <summary>This chat's action is working in Revit now.</summary>
     Drawing,
 }
 
 /// <summary>A chat session's place in the <see cref="RevitTurnQueue"/>.</summary>
-/// <param name="State">Waiting, drawing or neither.</param>
-/// <param name="Position">1 = drawing now, 2 = next ("2nd in line"), ...; 0 when <see cref="RevitTurnState.None"/>.</param>
+/// <param name="State">Waiting, working in Revit or neither.</param>
+/// <param name="Position">1 = working in Revit now, 2 = next ("2nd in line"), ...; 0 when <see cref="RevitTurnState.None"/>.</param>
 /// <param name="Label">What the action is ("Outer walls"), when known.</param>
 public readonly record struct RevitTurnStatus(RevitTurnState State, int Position, string? Label = null)
 {
-    /// <summary>Neither waiting nor drawing.</summary>
+    /// <summary>Neither waiting nor working in Revit.</summary>
     public static RevitTurnStatus Idle => default;
 
-    /// <summary>True while this chat's action types into Revit.</summary>
+    /// <summary>True while this chat's action works in Revit.</summary>
     public bool IsDrawing => State == RevitTurnState.Drawing;
 
     /// <summary>True while this chat's action waits for its turn.</summary>
     public bool IsWaiting => State == RevitTurnState.Waiting;
 
-    /// <summary>"Drawing", "Waiting for Revit (2nd in line)", or null.</summary>
+    /// <summary>"Working in Revit", "Waiting for Revit (2nd in line)", or null.</summary>
     public string? Text => State switch
     {
-        RevitTurnState.Drawing => "Drawing",
+        RevitTurnState.Drawing => "Working in Revit",
         RevitTurnState.Waiting => $"Waiting for Revit ({Ordinal(Position)} in line)",
         _ => null,
     };
 
-    /// <summary>Short form for a tab: "Drawing", "2nd in line", or null.</summary>
+    /// <summary>Short form for a tab: "In Revit", "2nd in line", or null.</summary>
     public string? ShortText => State switch
     {
-        RevitTurnState.Drawing => "Drawing",
+        RevitTurnState.Drawing => "In Revit",
         RevitTurnState.Waiting => $"{Ordinal(Position)} in line",
         _ => null,
     };
@@ -63,14 +63,14 @@ public readonly record struct RevitTurnStatus(RevitTurnState State, int Position
 /// <param name="Position">1 = running, 2 = next, ...</param>
 public sealed record RevitTurnEntry(string? Owner, string Label, int Position)
 {
-    /// <summary>True for the action that is typing now.</summary>
+    /// <summary>True for the action that runs in Revit now.</summary>
     public bool IsRunning => Position == 1;
 }
 
 /// <summary>
-/// Revit has one command line, so actions that type into it (run_commands, undo, cancel_command, and reads that have
-/// to switch the active drawing first) take turns: first come, first served, one at a time. Chats keep thinking and
-/// planning in parallel; only their drawing actions wait here. Cancelling a waiting entry removes it from the queue
+/// Revit runs one model change at a time, so the chats' Revit actions (building, editing, undo, and reads that have to
+/// switch the active model first) take turns: first come, first served, one at a time. Chats keep thinking and
+/// planning in parallel; only their Revit actions wait here. Cancelling a waiting entry removes it from the queue
 /// at once (Stop in that chat). Thread-safe; contains no Revit code.
 /// </summary>
 public sealed class RevitTurnQueue

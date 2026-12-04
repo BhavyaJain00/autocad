@@ -103,7 +103,8 @@ Uninstalling never touches the AI apps, their logins or their settings, and neve
 2. Open a model or start a new project.
 3. The **AI Copilot** panel is docked on the **right**. The ribbon tab **AI Copilot** has:
    - **AI Copilot**: shows the panel when it is hidden and hides it when it is shown;
-   - **Quick Ask**: a small ask box without the side panel (section 10), when that part is installed;
+   - **Quick Ask**: a small ask box over the view, without the side panel (section 10);
+   - **AI Button**: shows or hides the round AI button in the top-right corner of the view (section 10);
    - **Status**: the add-in's state (version, connection, tools, chats, log and knowledge folders). Use it when
      something does not work.
 4. At the top of the panel pick **Claude**, **ChatGPT** or **Gemini**, and optionally a model ("Default" = the app's
@@ -142,6 +143,9 @@ Uninstalling never touches the AI apps, their logins or their settings, and neve
 - **Doors and windows** are hosted in their walls at the right place: room doors with the hinge near a corner, swinging
   into the room; windows centred unless you say otherwise. Typical sizes: main door 3'6", room doors 3'0", toilet
   doors 2'6", windows 4'-6' (rooms), 3'-4' (kitchen), ventilators 2' (toilets).
+- **Families:** doors, windows, furniture, fixtures and lights are Revit families. The AI uses the families already
+  loaded in your model first; when none fits it tries to load one from Revit's library, and when that has none it asks
+  you to load it (see [Troubleshooting](#15-troubleshooting)). It never says something was placed when it was not.
 - **Stair:** a dog-legged stair with risers of 7" or less and treads of 10" or more, fitted to the floor height.
 - **Rooms** are placed with their names (and numbers), so areas and room tags come from the model.
 - **Annotation:** dimension chains through the walls plus overall dimensions on two sides, room / door / window tags.
@@ -233,8 +237,9 @@ Settings (gear icon) > **AI BEHAVIOUR**, shared by all tabs, from your next mess
 - **Switch AI when one stops** (on). When the AI hits its usage limit, loses its sign-in or fails twice, the next
   signed-in AI takes the job over and continues from the first unfinished stage (an amber line says so). It looks at
   the model first, so nothing is built twice.
-- **Ask before drawing** (on): the "Shall I build this?" question for a new plan. Off: the AI builds right after the room table (it still asks for really missing facts).
-- **Second opinion after each drawing** (off). Another AI checks the result (it can only read the model) and a
+- **Ask before building** (on): the "Shall I build this?" question for a new plan. Off: the AI builds right after the
+  room table (it still asks for really missing facts).
+- **Second opinion after each floor** (off). Another AI checks the result (it can only read the model) and a
   **review card** lists problems with fixes; **Fix these** sends them back. Or type "Review this plan" any time.
 - **Web research** (off). The globe **Web** button under the message box turns it on: the AI may search the internet
   and read pages for ideas (2-3 layout ideas with sizes and links), nothing else. It adapts ideas, never copies a
@@ -251,7 +256,11 @@ shortcut, default **Ctrl+Shift+Space**, Settings > QUICK ASK), type or speak you
 12"*) and press Enter. It goes to the chat of the active model as a normal message (a tab is opened in the background
 when the model has none). Your selection and a picked point can go with it. A small status bubble shows what the AI is
 doing, then **Done** with **Undo** (takes back that request's changes, never yours) and **Open chat**. When the AI needs
-an answer or an approval, the side panel opens on that chat. Settings are kept in
+an answer or an approval, the side panel opens on that chat.
+
+The round **AI button** in the top-right corner of the view opens the same box; the **AI Button** on the ribbon (or
+Settings > QUICK ASK) shows or hides it, and the shortcut keeps working either way. You can also give the **Quick Ask**
+ribbon button your own Revit keyboard shortcut (View > User Interface > Keyboard Shortcuts). Settings are kept in
 `%LOCALAPPDATA%\RevitCopilot\quickask.json`.
 
 ---
@@ -301,7 +310,8 @@ recorded. Shorter recordings teach better: one thing at a time ("my toilet layou
   checks the model against it: walls, room names and clear sizes, door and window counts, widths and positions, stair.
 - **setup_project.** In a new project one step (one Undo) sets feet-and-inch units, the levels (Ground / First /
   Second / Terrace from the floor height), 9" and 4-1/2" wall types, door, window and floor types and the project
-  information.
+  information. Door and window types need a door / window family in the model: without one they are skipped (the AI
+  says so) until you load one (see Troubleshooting).
 
 ---
 
@@ -318,12 +328,16 @@ recorded. Shorter recordings teach better: one thing at a time ("my toilet layou
    The PDF is saved in `Documents\RevitCopilot Exports` and never overwrites an existing file; the AI tells you the path.
 
 **Electrical and plumbing first drafts.** On a finished plan ask for *"a first-draft electrical layout"* or *"a
-plumbing layout"*. The AI places fixtures and devices (loading families from the Revit library when needed) and a
-legend with the note **DRAFT - TO BE CHECKED BY A QUALIFIED ... ENGINEER**. Loads, wire and pipe sizes, MCB ratings,
-slopes and venting are never designed or checked by the AI.
+plumbing layout"*. The AI makes a separate plan view (ELECTRICAL LAYOUT - GROUND FLOOR ...), places the fixtures and
+devices room by room from the families loaded in the model (it loads missing ones from the Revit library when it finds
+them, otherwise it asks you to load them), draws the wiring or pipe runs as lines in that view, and adds a legend with
+the note **DRAFT - TO BE CHECKED BY A QUALIFIED ... ENGINEER**. If no family can be loaded it can draw simple 2D
+symbols instead and calls them symbols. Loads, wire and pipe sizes, MCB ratings, slopes and venting are never designed
+or checked by the AI.
 
-**Colour presentation and PNG.** *"Make a colour presentation of the front elevation"*: the AI sets the view's visual
-style, shadows, background and colours. *"Export it as a PNG"* saves a sharp picture (about 2400 px) in
+**Colour presentation and PNG.** *"Make a colour presentation of the front elevation"*: the AI makes a second
+elevation of that side (your line elevation stays as it is) and sets its visual style, shadows, sky background and
+colours (walls, slab bands, glass, doors, railings; accent walls by element). *"Export it as a PNG"* saves a sharp picture (about 2400 px) in
 `Documents\RevitCopilot Exports`, shown as a preview in the panel.
 
 ---
@@ -375,6 +389,9 @@ checkpoint data are deleted after 7 days.
 | A stage looks wrong | Tell the AI what is wrong, or press Ctrl+Z to remove that whole request and ask again. |
 | The answer stops with a usage-limit message | That account's limit was reached: switch provider or wait (or let **Switch AI when one stops** do it). |
 | The installer says the add-in is in use | Revit has the installed copy loaded: close Revit, run it again, then start Revit. |
+| The AI says no door, window, furniture or fixture family is loaded, or asks you to load one | Revit's local content library may hold almost nothing (a fresh Revit 2027 install can have only a few structural families and a pointer to Autodesk's online content), so the AI cannot load those families from disk. Load them yourself: **Insert > Load Autodesk Family** (Autodesk's online content) or **Insert > Load Family** (your own or your office's .rfa files), then answer the AI (*"loaded"*): it checks the loaded types again and continues. You can also give it the path of an .rfa file. |
+| Door and window types were skipped in the set-up | `setup_project` makes door / window sizes only from a loaded door / window family. Load one (row above) and ask *"add the door and window types"*. |
+| A piece of furniture or a fixture is missing | The AI never pretends something was placed: it says which families were missing. Load them (row above) and ask it to place them again. |
 
 **Watching the log.** `powershell -ExecutionPolicy Bypass -File scripts\copilot-log.ps1` follows the add-in log live in
 colour (every tool the AI calls, its result and time, the AI runs, warnings); `-Report` summarises the session (tool
@@ -412,7 +429,9 @@ First run:
 
 1. Run `scripts\install.ps1` (section 2), then start Revit 2027 and choose **Always Load**.
 2. Open a new project. The panel should be docked on the right; the **AI Copilot** tab should show **AI Copilot**,
-   **Status** (and **Quick Ask**). Click **Status**: it should show the pipe, the tool count and the bridge as found.
+   **Quick Ask**, **AI Button** and **Status**. Click **Status**: it should show the pipe, the tool count and the bridge
+   as found. Ask *"which door and window families are loaded?"*: when the answer is none, load some
+   (Troubleshooting) before building.
 3. Pick **Claude** (signed in). Ask *"What is in this model?"*: expect the levels, units and element counts.
 4. Ask *"Make a 10 x 12 ft room with 9 inch walls, a door and a window."* Expect the room table and "Shall I build
    this?". Choose *Build it* and watch (Watch mode: walls appear one by one). Press **Ctrl+Z** once and check that one

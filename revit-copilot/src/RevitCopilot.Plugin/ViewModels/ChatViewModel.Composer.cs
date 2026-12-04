@@ -44,7 +44,7 @@ public sealed partial class ChatViewModel
     private RelayCommand? _saveQuickPromptCommand;
 
     /// <summary>
-    /// The drawing link for 📍 Point and the selection chip (null hides both: no Revit, or tests without it). Set once,
+    /// The Revit link for 📍 Point and the selection chip (null hides both: no Revit, or tests without it). Set once,
     /// right after construction.
     /// </summary>
     public IDrawingInteraction? Interaction
@@ -69,7 +69,7 @@ public sealed partial class ChatViewModel
     }
 
     /// <summary>
-    /// The Focus button and the drawing-area settings, shared by the panel's tabs (null: no Focus button and no
+    /// The Focus button and the view-area settings, shared by the panel's tabs (null: no Focus button and no
     /// DRAWING AREA settings).
     /// </summary>
     public FocusLayoutViewModel? Layout { get; init; }
@@ -101,10 +101,10 @@ public sealed partial class ChatViewModel
         }
     }
 
-    /// <summary>True while a pick (this tab's, or the AI's pick_point) waits for clicks in the drawing.</summary>
+    /// <summary>True while a pick (this tab's, or the AI's pick_point) waits for clicks in the Revit view.</summary>
     public bool ShowPickBanner => _interaction?.ActivePick is not null || IsPickingPoint;
 
-    /// <summary>"Click a point in the drawing · Enter when done · Esc cancels" / "The AI asks: Click where ...".</summary>
+    /// <summary>"Click in the model view..." / "The AI asks: Click where ...".</summary>
     public string PickBannerText
     {
         get
@@ -116,7 +116,7 @@ public sealed partial class ChatViewModel
                 return ask + progress;
             }
 
-            return _isWaitingForPickTurn ? "Waiting for Revit (another chat is drawing)..." : "Click in the drawing...";
+            return _isWaitingForPickTurn ? "Waiting for Revit (another chat is working in it)..." : "Click in the model view...";
         }
     }
 
@@ -127,8 +127,8 @@ public sealed partial class ChatViewModel
         {
             var keys = _interaction?.ActivePick is { MaxPoints: > 1 } ? "Enter when done, Esc cancels" : "Esc cancels";
             return _interaction?.ActivePick is { Source: PickSource.Ai }
-                ? $"Click in the drawing (object snaps work); the point goes back to the AI. {keys}."
-                : $"Click in the drawing (object snaps work); the coordinates go into your message. {keys}.";
+                ? $"Click in the plan view (snaps work); the point goes back to the AI. {keys}."
+                : $"Click in the plan view (snaps work); the coordinates go into your message. {keys}.";
         }
     }
 
@@ -233,7 +233,7 @@ public sealed partial class ChatViewModel
 
     // ---------------------------------------------------------------- selection chip
 
-    /// <summary>The user's selection in the active drawing, or null.</summary>
+    /// <summary>The user's selection in the active model, or null.</summary>
     public SelectionSnapshot? Selection => _interaction?.CurrentSelection is { IsEmpty: false } selection ? selection : null;
 
     /// <summary>True when the chip "5 objects selected" is shown (the next message carries the selection).</summary>
@@ -242,7 +242,7 @@ public sealed partial class ChatViewModel
     /// <summary>"5 objects selected".</summary>
     public string SelectionChipText => Selection is { } selection ? InteractionText.SelectionChip(selection) : string.Empty;
 
-    /// <summary>The chip's tool tip (what is selected, in which drawing).</summary>
+    /// <summary>The chip's tool tip (what is selected, in which model).</summary>
     public string SelectionChipToolTip => Selection is { } selection ? InteractionText.SelectionToolTip(selection) : string.Empty;
 
     /// <summary>Leaves the current selection out of the next message (until the selection changes).</summary>

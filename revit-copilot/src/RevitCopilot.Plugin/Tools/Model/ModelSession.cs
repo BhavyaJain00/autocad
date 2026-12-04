@@ -87,12 +87,13 @@ internal sealed class ModelSession
     }
 
     /// <summary>
-    /// Shows what was created since the last step (commit, redraw, Watch-mode pause; still one undo step). No-op when
-    /// nothing new was created.
+    /// Watch mode: shows what was created since the last step (commit, redraw, pause; still one undo step). No-op when
+    /// nothing new was created, and in Fast mode (no pause: everything is committed once at the end, much faster).
     /// </summary>
     public void Step()
     {
-        if (!_pending)
+        CancellationToken.ThrowIfCancellationRequested();
+        if (!_pending || Scope.StepPause <= TimeSpan.Zero)
         {
             return;
         }
@@ -148,8 +149,8 @@ internal sealed class ModelSession
     /// <summary>A floor plan view of <paramref name="level"/> (the active view when it is one), or null.</summary>
     public ViewPlan? PlanViewOf(Level level)
     {
-        if (Scope.UiDocument?.ActiveView is ViewPlan { IsTemplate: false, ViewType: ViewType.FloorPlan } active &&
-            active.GenLevel?.Id == level.Id)
+        if (Scope.UiDocument?.ActiveView is ViewPlan { IsTemplate: false, ViewType: ViewType.FloorPlan, GenLevel: { } activeLevel } active &&
+            activeLevel.Id == level.Id)
         {
             return active;
         }
@@ -157,7 +158,7 @@ internal sealed class ModelSession
         return new FilteredElementCollector(Doc)
             .OfClass(typeof(ViewPlan))
             .Cast<ViewPlan>()
-            .Where(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel?.Id == level.Id)
+            .Where(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel is { } planLevel && planLevel.Id == level.Id)
             .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
             .FirstOrDefault();
     }
@@ -356,6 +357,11 @@ internal sealed class ModelSession
     /// <exception cref="ToolException">Two consecutive points are the same.</exception>
     public static List<Line> Segments(ItemArgs item, string field, IReadOnlyList<XYZ> points, bool closed, double z)
     {
+        if (points.Count < (closed ? 3 : 2))
+        {
+            throw item.FieldError(field, closed ? "closed needs at least 3 different points." : "needs at least 2 points.");
+        }
+
         var lines = new List<Line>();
         var count = closed ? points.Count : points.Count - 1;
         for (var i = 0; i < count; i++)

@@ -124,8 +124,8 @@ public static partial class QuickAskText
     }
 
     /// <summary>
-    /// The working line: the plan task in progress ("Drawing kitchen walls..."), else what the chat is doing ("Typing
-    /// Revit commands: Kitchen walls..." -> "Drawing: Kitchen walls..."), else "Working on kitchen 10'x20'...".
+    /// The working line: the plan task in progress ("Kitchen walls..."), else what the chat is doing ("Building in
+    /// Revit: Kitchen walls" -> "Building: Kitchen walls..."), else "Working on kitchen 10'x20'...".
     /// </summary>
     public static string Working(string subject, string? planTask, string? activity)
     {
@@ -137,10 +137,10 @@ public static partial class QuickAskText
         if (!string.IsNullOrWhiteSpace(activity))
         {
             var text = OneSpaced(activity).TrimEnd('.');
-            const string typing = "Typing Revit commands: ";
-            if (text.StartsWith(typing, StringComparison.Ordinal))
+            const string building = "Building in Revit: ";
+            if (text.StartsWith(building, StringComparison.Ordinal))
             {
-                return Shorten("Drawing: " + text[typing.Length..], MaxStatusLength - 3) + "...";
+                return Shorten("Building: " + text[building.Length..], MaxStatusLength - 3) + "...";
             }
 
             if (!text.Equals("Thinking", StringComparison.Ordinal) && !text.Equals("Waiting for your answer", StringComparison.Ordinal))

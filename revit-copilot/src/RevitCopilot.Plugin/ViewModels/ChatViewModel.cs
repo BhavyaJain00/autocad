@@ -210,7 +210,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         }
     }
 
-    /// <summary>The drawing this chat works on ("Drawing2.dwg"), shown as a chip in its tab.</summary>
+    /// <summary>The model this chat works on ("House.rvt"), shown as a chip in its tab.</summary>
     public string DrawingTitle
     {
         get => _drawingTitle;
@@ -223,7 +223,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         }
     }
 
-    /// <summary>True when the chat's drawing was closed in Revit.</summary>
+    /// <summary>True when the chat's model was closed in Revit.</summary>
     public bool IsDrawingClosed
     {
         get => _isDrawingClosed;
@@ -254,7 +254,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         private set => Set(ref _tabState, value);
     }
 
-    /// <summary>Short status in the tab ("Drawing", "2nd in line", "Needs your answer", "Working"), or null when idle.</summary>
+    /// <summary>Short status in the tab ("In Revit", "2nd in line", "Needs your answer", "Working"), or null when idle.</summary>
     public string? TabStatusText
     {
         get => _tabStatusText;
@@ -270,9 +270,9 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
     /// <summary>True when <see cref="TabStatusText"/> is shown.</summary>
     public bool HasTabStatus => TabStatusText is not null;
 
-    /// <summary>Tool tip of the tab: title, drawing and status.</summary>
+    /// <summary>Tool tip of the tab: title, model and status.</summary>
     public string TabToolTip =>
-        TabStatusText is { } status ? $"{Title}\nDrawing: {DrawingTitle}\n{status}" : $"{Title}\nDrawing: {DrawingTitle}";
+        TabStatusText is { } status ? $"{Title}\nModel: {DrawingTitle}\n{status}" : $"{Title}\nModel: {DrawingTitle}";
 
     /// <summary>Providers in display order.</summary>
     public IReadOnlyList<ProviderViewModel> Providers { get; }
@@ -347,7 +347,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
     {
         VoiceState.Starting => "One moment: starting the microphone...",
         VoiceState.Listening or VoiceState.Stopping => "Speak now: your words appear here...",
-        _ => $"Ask {SelectedProvider.DisplayName} to draw or check the drawing...",
+        _ => $"Ask {SelectedProvider.DisplayName} to build or check the model...",
     };
 
     /// <summary>True while a turn runs (Send becomes Stop).</summary>
@@ -372,7 +372,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
 
     /// <summary>
     /// True while a turn runs and no answer text is streaming: the live status line ("Thinking... 0:42",
-    /// "Typing Revit commands: Outer walls... 0:07", "Waiting for your answer...") with a spinner, so a long silent
+    /// "Building in Revit: Outer walls... 0:07", "Waiting for your answer...") with a spinner, so a long silent
     /// think never looks like a hang.
     /// </summary>
     public bool ShowActivity
@@ -550,7 +550,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         private set => Set(ref _noticeIsError, value);
     }
 
-    /// <summary>"Revit 2027 · House.dwg" or "Revit 2027 · No drawing open".</summary>
+    /// <summary>"Revit 2027 · House.rvt" or "Revit 2027 · No model open".</summary>
     public string DocumentText
     {
         get => _documentText;
@@ -565,7 +565,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
     }
 
     /// <summary>
-    /// The chat's drawing without the "(closed)" mark ("Drawing1.dwg"), for the greeting line and the message box's context
+    /// The chat's model without the "(closed)" mark ("House.rvt"), for the greeting line and the message box's context
     /// pill; <see cref="IsDrawingClosed"/> tells the view to add the mark in red.
     /// </summary>
     public string DrawingName
@@ -635,15 +635,15 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
     /// <summary>Example prompts on the welcome screen.</summary>
     public IReadOnlyList<string> ExamplePrompts { get; } =
     [
-        "Draw the ground floor plan for a 30' x 40' east-facing plot: car parking, living, kitchen, 2 bedrooms, 1 toilet, staircase",
-        "Draw the front elevation of this plan",
-        "Add dimensions to the plan",
-        "What is in this drawing?",
+        "Build the ground floor for a 30' x 40' east-facing plot: car parking, living, kitchen, 2 bedrooms, 1 toilet, staircase",
+        "Make the four elevations of this model",
+        "Add dimensions and tags to the ground floor plan",
+        "What is in this model?",
         LearnStylePrompt,
     ];
 
     /// <summary>The message the "Learn my style" button sends.</summary>
-    public const string LearnStylePrompt = "Learn my style from this drawing";
+    public const string LearnStylePrompt = "Learn my style from this model";
 
     /// <summary>
     /// The folder with what the AI has learned (rules, recipes, lessons, style; %LOCALAPPDATA%\RevitCopilot\knowledge),
@@ -672,7 +672,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         file => OpenExportFolder(file as string),
         file => file is string { Length: > 0 });
 
-    /// <summary>Sends "Learn my style from this drawing" (or puts it in the message box while a turn runs).</summary>
+    /// <summary>Sends "Learn my style from this model" (or puts it in the message box while a turn runs).</summary>
     public RelayCommand LearnStyleCommand => _learnStyle ??= new RelayCommand(LearnStyle);
 
     /// <summary>Sends the composer text.</summary>
@@ -1475,11 +1475,11 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         var revit = _backend.Revit;
         var version = !string.IsNullOrWhiteSpace(revit.Product) ? revit.Product.Trim()
             : string.IsNullOrWhiteSpace(revit.RevitVersion) ? "Revit" : "Revit " + revit.RevitVersion;
-        DocumentText = string.IsNullOrWhiteSpace(revit.DocumentTitle) ? $"{version} · No drawing open" : $"{version} · {revit.DocumentTitle}";
+        DocumentText = string.IsNullOrWhiteSpace(revit.DocumentTitle) ? $"{version} · No model open" : $"{version} · {revit.DocumentTitle}";
         ProductText = version;
         var drawing = _session?.Drawing;
-        DrawingTitle = drawing?.DisplayTitle ?? (string.IsNullOrWhiteSpace(revit.DocumentTitle) ? "No drawing" : revit.DocumentTitle);
-        DrawingName = drawing?.Title ?? (string.IsNullOrWhiteSpace(revit.DocumentTitle) ? "No drawing open" : revit.DocumentTitle);
+        DrawingTitle = drawing?.DisplayTitle ?? (string.IsNullOrWhiteSpace(revit.DocumentTitle) ? "No model" : revit.DocumentTitle);
+        DrawingName = drawing?.Title ?? (string.IsNullOrWhiteSpace(revit.DocumentTitle) ? "No model open" : revit.DocumentTitle);
         IsDrawingClosed = drawing?.IsClosed == true;
     }
 
@@ -1564,7 +1564,7 @@ public sealed partial class ChatViewModel : ObservableObject, ICopilotUi, IToolA
         TabStatusText = state switch
         {
             ChatTabState.NeedsAnswer => "Needs your answer",
-            ChatTabState.Drawing => "Drawing…",
+            ChatTabState.Drawing => "In Revit…",
             ChatTabState.Waiting => revitTurn.ShortText,
             ChatTabState.Working => "Working",
             _ => null,
@@ -1882,7 +1882,7 @@ public static class ActivityStatus
         Label(waitingForUser, runningTool, textStreaming, RevitTurnStatus.Idle);
 
     /// <summary>
-    /// The status label with the chat's place in the Revit turn queue: while another chat types into Revit, a drawing
+    /// The status label with the chat's place in the Revit turn queue: while another chat works in Revit, a Revit
     /// action of this chat shows "Waiting for Revit (2nd in line)".
     /// </summary>
     public static string? Label(bool waitingForUser, ToolActivityItem? runningTool, bool textStreaming, RevitTurnStatus revitTurn)
@@ -1899,23 +1899,34 @@ public static class ActivityStatus
 
         if (revitTurn.IsDrawing && runningTool is null)
         {
-            return "Drawing in Revit";
+            return "Working in Revit";
         }
 
         if (runningTool is not null)
         {
             if (runningTool.Kind == ActivityKind.Commands)
             {
-                return "Typing Revit commands: " + runningTool.Title;
+                return "Building in Revit: " + runningTool.Title;
             }
 
-            return runningTool.Name == "ask_user" ? "Waiting for your answer" : ToolLabel(runningTool.Name);
+            if (runningTool.Name == "ask_user")
+            {
+                return "Waiting for your answer";
+            }
+
+            if (runningTool.IsBuild && runningTool.CallTitle is { Length: > 0 } title)
+            {
+                return "Building in Revit: " + title;
+            }
+
+            // "Creating walls" once the add-in reported the arguments, else the tool's own running title.
+            return ToolActivityText.IsKnown(runningTool.Name) ? runningTool.Title : ToolLabel(runningTool.Name);
         }
 
         return textStreaming ? null : "Thinking";
     }
 
-    /// <summary>"Looking at the drawing" for known Revit tools, "Using Some tool" otherwise.</summary>
+    /// <summary>"Looking at the model" for known Revit tools, "Using Some tool" otherwise.</summary>
     public static string ToolLabel(string name)
     {
         var running = ToolActivityText.Title(name, ActivityState.Running);
@@ -1946,10 +1957,10 @@ public enum ChatTabState
     /// <summary>The AI is thinking, planning or answering.</summary>
     Working,
 
-    /// <summary>A drawing action of this chat waits for another chat's (Revit has one command line).</summary>
+    /// <summary>A Revit action of this chat waits for another chat's (Revit runs one change at a time).</summary>
     Waiting,
 
-    /// <summary>This chat is typing into Revit now.</summary>
+    /// <summary>This chat is working in Revit now.</summary>
     Drawing,
 
     /// <summary>A question or approval card waits for the user.</summary>

@@ -10,7 +10,7 @@ namespace RevitCopilot.Plugin.ViewModels;
 
 /// <summary>
 /// The panel's chat tabs. Each tab is a <see cref="ChatViewModel"/> over its own <see cref="ICopilotSession"/>: its own
-/// conversation, provider and model, task progress and Stop, bound to the drawing that was active when it was created.
+/// conversation, provider and model, task progress and Stop, bound to the Revit model that was active when it was created.
 /// Tabs think and answer in parallel (at most <see cref="ICopilotHub.MaxRunningSessions"/> at once); their drawing
 /// actions take turns in Revit. Keeps what is shared in step across the tabs (sign-in states, approval mode, voice
 /// settings, the user's name of the greeting); the Watch / Fast switch is global already. Switching tabs stops the mic of the tab left (its words stay
@@ -98,7 +98,7 @@ public sealed class CopilotPanelViewModel : ObservableObject, IDisposable
 
     /// <summary>Tool tip of the + button.</summary>
     public string NewTabToolTip => CanAddTab
-        ? "New chat tab on the active drawing (chats work in parallel; their drawing steps take turns in Revit)"
+        ? "New chat tab on the active model (chats work in parallel; their Revit steps take turns)"
         : _canCreateTabs ? $"At most {MaxTabs} chat tabs; close one first" : "Chat tabs are not available here";
 
     /// <summary>A working tab the user asked to close (the confirmation bar is shown), or null.</summary>

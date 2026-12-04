@@ -252,7 +252,7 @@ public sealed class QuickAskStatusViewModel : ObservableObject, IDisposable
                     error ??= e;
                     break;
                 case ActivityGroupItem group:
-                    calls += group.Rows.Count(r => (r.Kind == ActivityKind.Commands || r.IsDrawEntities || QuickAskUndoSteps.IsUndoStep(r.Name)) && r.IsSucceeded);
+                    calls += group.Rows.Count(r => QuickAskUndoSteps.IsUndoStep(r.Name) && r.IsSucceeded);
                     break;
                 case UserMessageItem:
                     // The next request started without a footer for ours (should not happen): stop here.

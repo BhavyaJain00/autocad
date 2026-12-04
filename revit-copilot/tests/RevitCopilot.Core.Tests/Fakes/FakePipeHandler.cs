@@ -44,8 +44,8 @@ public sealed class FakePipeHandler : IPipeHandler
             Description = "Fake wall creation.",
             Risk = ToolRisk.Write,
             InputSchema = Schema.Object(
-                Schema.Req("start", Schema.Point2D("Start.")),
-                Schema.Req("end", Schema.Point2D("End.")),
+                Schema.Req("start", Schema.Point("Start.")),
+                Schema.Req("end", Schema.Point("End.")),
                 Schema.Opt("level", Schema.String("Level name."))),
         },
     ];

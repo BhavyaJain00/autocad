@@ -118,8 +118,9 @@ public sealed class LearningViewModel : ObservableObject, IDisposable
 
     /// <summary>Tool tip of Start learning.</summary>
     public string StartToolTip =>
-        "Records your own work in Revit (commands, what you type, the objects you draw) until you stop it. The AI's own " +
-        "commands are never recorded. Stop & learn saves it on this PC and asks the AI to learn your way of drawing from it.";
+        "Records your own work in Revit (the elements you add, change or delete, with their types and sizes) until you " +
+        "stop it. The AI's own changes are never recorded. Stop & learn saves it on this PC and asks the AI to learn your " +
+        "way of working from it.";
 
     /// <summary>Starts recording.</summary>
     public RelayCommand StartCommand { get; }

@@ -23,11 +23,11 @@ public sealed class SwitchingAndReviewTests : IDisposable
     {
         var claude = new ScriptedRunner(ProviderId.Claude, "Claude", (_, _) => Script(
             new SessionStarted("c-1"),
-            new TextDelta("Drawing the outer walls"),
-            new ToolCallStarted("1", "run_commands", "title: Outer walls, steps: 5 items", "revit"),
-            new ToolCallFinished("1", true, "Typed 5 commands, created 6 objects"),
-            new ToolCallStarted("2", "get_drawing_info", string.Empty, "revit"),
-            new ToolCallFinished("2", true, "House.dwg: 6 objects on 2 layers, LUNITS 4"),
+            new TextDelta("Building the outer walls"),
+            new ToolCallStarted("1", "create_elements", "title: Outer walls, items: 1 item", "revit"),
+            new ToolCallFinished("1", true, "Created 4 walls"),
+            new ToolCallStarted("2", "get_model_info", string.Empty, "revit"),
+            new ToolCallFinished("2", true, "House.rvt: 4 walls on GROUND FLOOR, feet and inches"),
             new TurnFailed("Claude reports a usage or rate limit: You've hit your limit · resets 3pm.", AgentFailureKind.RateLimited)));
         var codex = new ScriptedRunner(ProviderId.Codex, "ChatGPT", (_, _) => Script(
             new SessionStarted("x-1"),
@@ -50,10 +50,10 @@ public sealed class SwitchingAndReviewTests : IDisposable
         Assert.Null(handover.ResumeSessionId);
         Assert.StartsWith("HANDOVER from Claude to ChatGPT", handover.Prompt, StringComparison.Ordinal);
         Assert.Contains("ORIGINAL REQUEST: Draw the ground floor of a 30x40 east-facing plot", handover.Prompt, StringComparison.Ordinal);
-        Assert.Contains("run_commands (title: Outer walls, steps: 5 items): ok - Typed 5 commands", handover.Prompt, StringComparison.Ordinal);
+        Assert.Contains("create_elements (title: Outer walls, items: 1 item): ok - Created 4 walls", handover.Prompt, StringComparison.Ordinal);
         Assert.Contains("- [in progress] Outer walls", handover.Prompt, StringComparison.Ordinal);
         Assert.Contains("- [todo] Inner walls", handover.Prompt, StringComparison.Ordinal);
-        Assert.Contains("LAST DRAWING FACTS (get_drawing_info): House.dwg: 6 objects", handover.Prompt, StringComparison.Ordinal);
+        Assert.Contains("LAST MODEL FACTS (get_model_info): House.rvt: 4 walls", handover.Prompt, StringComparison.Ordinal);
         Assert.Contains("do not ask again", handover.Prompt, StringComparison.Ordinal);
         Assert.Contains("--session", handover.RevitMcp.Arguments);
 
@@ -259,8 +259,8 @@ public sealed class SwitchingAndReviewTests : IDisposable
     {
         await Task.Yield();
         session.UpdatePlan(new PlanUpdate { Tasks = [new PlanTask { Title = "Setup" }, new PlanTask { Title = "Walls" }, new PlanTask { Title = "Doors" }] });
-        yield return new ToolCallStarted("w", "run_commands", "title: Walls", "revit");
-        yield return new ToolCallFinished("w", true, "Typed 5 commands");
+        yield return new ToolCallStarted("w", "create_elements", "title: Walls", "revit");
+        yield return new ToolCallFinished("w", true, "Created 4 walls");
         session.UpdatePlan(new PlanUpdate { Tasks = [new PlanTask { Title = "Setup", Status = PlanTaskStatus.Completed }, new PlanTask { Title = "Walls", Status = PlanTaskStatus.Completed }, new PlanTask { Title = "Doors", Status = PlanTaskStatus.Completed }] });
         yield return new TextDone("Done.");
         yield return new TurnCompleted("end_turn");

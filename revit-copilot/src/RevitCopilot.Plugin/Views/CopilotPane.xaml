@@ -79,9 +79,9 @@
             <Geometry x:Key="IconCursor">M3.4,2.6 L12.4,7.1 L8.4,8.5 L6.6,12.6 Z M8.4,8.5 L11.6,13.2</Geometry>
             <Geometry x:Key="IconGlobe">M8,1.8 C11.4,1.8 14.2,4.6 14.2,8 C14.2,11.4 11.4,14.2 8,14.2 C4.6,14.2 1.8,11.4 1.8,8 C1.8,4.6 4.6,1.8 8,1.8 Z M1.8,8 H14.2 M2.7,4.9 H13.3 M2.7,11.1 H13.3 M8,1.8 C6.3,3.6 5.5,5.7 5.5,8 C5.5,10.3 6.3,12.4 8,14.2 M8,1.8 C9.7,3.6 10.5,5.7 10.5,8 C10.5,10.3 9.7,12.4 8,14.2</Geometry>
             <Geometry x:Key="IconLearn">M8,2.6 L14.6,5.8 L8,9 L1.4,5.8 Z M4.4,7.3 V10.6 C5.3,11.8 6.6,12.4 8,12.4 C9.4,12.4 10.7,11.8 11.6,10.6 V7.3 M14.6,5.8 V9.6</Geometry>
-            <!-- Focus mode: a frame of four corners (expand / more room for the drawing). -->
+            <!-- Focus mode: a frame of four corners (expand / more room for the view). -->
             <Geometry x:Key="IconFocus">M2.5,6 V2.5 H6 M10,2.5 H13.5 V6 M13.5,10 V13.5 H10 M6,13.5 H2.5 V10 M6.2,6.2 H9.8 V9.8 H6.2 Z</Geometry>
-            <!-- Suggestion pills: floor plan, elevation, dimension, look at the drawing. -->
+            <!-- Suggestion pills: floor plan, elevation, dimension, look at the model. -->
             <Geometry x:Key="IconPlan">M2.5,2.5 H13.5 V13.5 H2.5 Z M2.5,8.2 H7.6 M7.6,2.5 V5.8 M7.6,10.4 V13.5 M10.2,8.2 H13.5</Geometry>
             <Geometry x:Key="IconElevation">M1.8,13.5 H14.2 M3.4,13.5 V7.2 L8,3.2 L12.6,7.2 V13.5 M6.7,13.5 V10 H9.3 V13.5</Geometry>
             <Geometry x:Key="IconDimension">M2.2,4.5 V11.5 M13.8,4.5 V11.5 M2.6,8 H13.4 M4.6,6.3 L2.6,8 L4.6,9.7 M11.4,6.3 L13.4,8 L11.4,9.7</Geometry>
@@ -93,7 +93,7 @@
                 <EllipseGeometry Center="8,12.8" RadiusX="1.45" RadiusY="1.45" />
             </GeometryGroup>
 
-            <!-- A suggestion pill's icon, chosen from its text (plan, elevation, dimensions, a look at the drawing). -->
+            <!-- A suggestion pill's icon, chosen from its text (plan, elevation, dimensions, a look at the model). -->
             <v:SuggestionIconConverter x:Key="SuggestionIcon"
                                        Plan="{StaticResource IconPlan}"
                                        Elevation="{StaticResource IconElevation}"
@@ -1161,7 +1161,7 @@
                                                     <RectangleGeometry RadiusX="10" RadiusY="10" Rect="0,0,4000,4000" />
                                                 </Border.Clip>
                                                 <Image Source="{Binding Picture}" MaxHeight="150" MaxWidth="320" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
-                                                       AutomationProperties.Name="Picture of the drawing" />
+                                                       AutomationProperties.Name="Picture of the view" />
                                             </Border>
                                             <StackPanel Orientation="Horizontal" Margin="35,0,11,3" Visibility="{Binding HasExportFile, Converter={StaticResource Vis}}">
                                                 <Button Style="{StaticResource LinkButton}" Content="Open exports folder" ToolTip="{Binding ExportFile}"
@@ -1575,7 +1575,7 @@
                         <TextBox Style="{StaticResource SelectableText}" Text="{Binding Summary, Mode=OneWay}" Margin="0,7,0,0" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0" Visibility="{Binding IsOpen, Converter={StaticResource Vis}}">
                             <Button Style="{StaticResource PrimaryButton}" Command="{Binding ResumeCommand}" Padding="13,5" AutomationProperties.Name="Resume job"
-                                    ToolTip="The AI checks the drawing, then continues with what is left">
+                                    ToolTip="The AI checks the model, then continues with what is left">
                                 <StackPanel Orientation="Horizontal">
                                     <v:Icon Data="{StaticResource IconPlay}" IsFilled="True" Width="10" Height="10" VerticalAlignment="Center" />
                                     <TextBlock Text="Resume" Margin="7,0,0,0" />
@@ -1826,7 +1826,7 @@
                         <ItemsControl ItemsSource="{Binding Providers}" ItemTemplate="{StaticResource ProviderMenuRow}" Focusable="False"
                                       KeyboardNavigation.TabNavigation="Continue" AutomationProperties.Name="AI provider" />
                         <Border Style="{StaticResource MenuSeparator}" />
-                        <!-- Focus mode: ribbon minimised, ViewCube and navigation bar hidden (inside Revit only). -->
+                        <!-- Focus mode: ribbon minimised (inside Revit only). -->
                         <Button x:Name="FocusButton" Style="{StaticResource MenuItemButton}" Command="{Binding Layout.ToggleFocusCommand}"
                                 ToolTip="{Binding Layout.FocusToolTip}" AutomationProperties.Name="Focus mode"
                                 Visibility="{Binding Layout.CanFocus, Converter={StaticResource Vis}, FallbackValue=Collapsed}">
@@ -1853,24 +1853,24 @@
                                 </Grid>
                                 <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="Start learning" />
-                                    <TextBlock Text="Teach it by drawing: it learns from your commands" FontSize="11.5" Foreground="{DynamicResource TextMuted}" />
+                                    <TextBlock Text="Teach it by modelling: it learns from your own work" FontSize="11.5" Foreground="{DynamicResource TextMuted}" />
                                 </StackPanel>
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource MenuItemButton}" Command="{Binding LearnStyleCommand}"
-                                ToolTip="Sends &quot;Learn my style from this drawing&quot;: layers, text and dimension styles, wall thickness ..."
+                                ToolTip="Sends &quot;Learn my style from this model&quot;: wall, door and window types, levels, text and dimension styles ..."
                                 AutomationProperties.Name="Learn my style">
                             <StackPanel Orientation="Horizontal">
                                 <v:Icon Data="{StaticResource IconSparkle}" IsFilled="True" Width="14" Height="14" Foreground="{DynamicResource AccentText}" />
-                                <TextBlock Text="Learn my style from this drawing" Margin="13,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Learn my style from this model" Margin="13,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource MenuItemButton}" Command="{Binding SecondOpinionCommand}"
-                                ToolTip="Another AI checks the drawing (read-only) and lists what to fix" AutomationProperties.Name="Second opinion"
+                                ToolTip="Another AI checks the model (read-only) and lists what to fix" AutomationProperties.Name="Second opinion"
                                 Visibility="{Binding HasFeatures, Converter={StaticResource Vis}}">
                             <StackPanel Orientation="Horizontal">
                                 <v:Icon Data="{StaticResource IconShield}" Width="15" Height="15" />
-                                <TextBlock Text="Second opinion on this drawing" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Second opinion on this model" Margin="12,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource MenuItemButton}" Command="{Binding OpenKnowledgeFolderCommand}"
@@ -2000,7 +2000,7 @@
                                     </Button>
                                     <Button Style="{StaticResource PrimaryButton}" Padding="12,4" FontSize="12" Margin="0,0,6,2"
                                             Command="{Binding StopAndLearnCommand}"
-                                            ToolTip="Stop, save the recording on this PC and let the AI learn your way of drawing from it"
+                                            ToolTip="Stop, save the recording on this PC and let the AI learn your way of working from it"
                                             AutomationProperties.Name="Stop and learn">
                                         <StackPanel Orientation="Horizontal">
                                             <v:Icon Data="{StaticResource IconStopFilled}" IsFilled="True" Width="9" Height="9" VerticalAlignment="Center" />
@@ -2114,14 +2114,14 @@
                             <TextBlock Text="APPROVALS" Style="{StaticResource SectionTitle}" />
                             <RadioButton Style="{StaticResource ThemedRadio}" GroupName="ApprovalMode" IsChecked="{Binding IsAskDestructive, Mode=TwoWay}" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <TextBlock Text="Ask before risky commands (recommended)" TextWrapping="Wrap" />
-                                    <TextBlock Text="Saving, exporting, plotting, PURGE, deleting layers, AUDIT and ERASE ALL wait for your Approve." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="Ask before risky actions (recommended)" TextWrapping="Wrap" />
+                                    <TextBlock Text="Deleting elements, going back to a checkpoint and exporting PDFs wait for your Approve." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </RadioButton>
                             <RadioButton Style="{StaticResource ThemedRadio}" GroupName="ApprovalMode" IsChecked="{Binding IsAutoApprove, Mode=TwoWay}">
                                 <StackPanel>
                                     <TextBlock Text="Never ask (auto-approve)" TextWrapping="Wrap" />
-                                    <TextBlock Text="Those commands run at once. Scripts, plug-ins, LISP and system commands stay blocked either way." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="Those actions run at once. Every AI change is still one Undo step in Revit." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </RadioButton>
                         </StackPanel>
@@ -2132,10 +2132,10 @@
                         <StackPanel>
                             <TextBlock Text="AI BEHAVIOUR" Style="{StaticResource SectionTitle}" />
                             <CheckBox Style="{StaticResource ThemedCheck}" IsChecked="{Binding AskBeforeDrawing, Mode=TwoWay}" Margin="0,0,0,8"
-                                      AutomationProperties.Name="Ask before drawing">
+                                      AutomationProperties.Name="Ask before building">
                                 <StackPanel>
-                                    <TextBlock Text="Ask before drawing" TextWrapping="Wrap" />
-                                    <TextBlock Text="Shows the room schedule and asks &quot;Shall I draw this?&quot; once before a new plan is drawn." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="Ask before building" TextWrapping="Wrap" />
+                                    <TextBlock Text="Shows the room schedule and asks &quot;Shall I build this?&quot; once before a new plan is built in the model." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </CheckBox>
                             <CheckBox Style="{StaticResource ThemedCheck}" IsChecked="{Binding AutoSwitchProvider, Mode=TwoWay}" Margin="0,0,0,8"
@@ -2146,17 +2146,17 @@
                                 </StackPanel>
                             </CheckBox>
                             <CheckBox Style="{StaticResource ThemedCheck}" IsChecked="{Binding AutoReview, Mode=TwoWay}" Margin="0,0,0,8"
-                                      AutomationProperties.Name="Second opinion after each drawing">
+                                      AutomationProperties.Name="Second opinion after each floor">
                                 <StackPanel>
-                                    <TextBlock Text="Second opinion after each drawing" TextWrapping="Wrap" />
-                                    <TextBlock Text="Another AI checks the finished drawing (read-only) and lists what to fix. &quot;Review this plan&quot; does it any time." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="Second opinion after each floor" TextWrapping="Wrap" />
+                                    <TextBlock Text="Another AI checks the finished floor or drawing (read-only) and lists what to fix. &quot;Review this plan&quot; does it any time." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </CheckBox>
                             <CheckBox Style="{StaticResource ThemedCheck}" IsChecked="{Binding TutorMode, Mode=TwoWay}" Margin="0,0,0,8"
                                       AutomationProperties.Name="Tutor mode">
                                 <StackPanel>
                                     <TextBlock Text="Tutor mode" TextWrapping="Wrap" />
-                                    <TextBlock Text="The AI explains each Revit command it uses in one short line, so you learn as it draws." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="The AI explains in one short line how you would do each step by hand in Revit, so you learn as it builds." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </CheckBox>
                             <CheckBox Style="{StaticResource ThemedCheck}" IsChecked="{Binding WebResearch, Mode=TwoWay}"
@@ -2169,7 +2169,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- DRAWING AREA: focus mode and following the AI's drawing (FocusLayoutViewModel, panel.json; shared by the tabs). -->
+                    <!-- VIEW AREA: focus mode and following the AI's work (FocusLayoutViewModel, panel.json; shared by the tabs). -->
                     <Border DataContext="{Binding Layout}">
                         <Border.Style>
                             <Style TargetType="Border" BasedOn="{StaticResource SettingsCard}">
@@ -2181,25 +2181,25 @@
                             </Style>
                         </Border.Style>
                         <StackPanel>
-                            <TextBlock Text="DRAWING AREA" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="VIEW AREA" Style="{StaticResource SectionTitle}" />
                             <CheckBox Style="{StaticResource ThemedCheck}" IsChecked="{Binding FocusModeOnOpen, Mode=TwoWay}" Margin="0,0,0,8"
                                       AutomationProperties.Name="Use focus mode when the AI Copilot opens">
                                 <StackPanel>
                                     <TextBlock Text="Use focus mode when the AI Copilot opens" TextWrapping="Wrap" />
-                                    <TextBlock Text="Minimises the ribbon to its tab names and hides the ViewCube and navigation bar while this panel is open. The command line stays. Everything comes back when you close the panel or Revit, or choose ⋮ &gt; Focus mode." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="Minimises the ribbon to its tab names while this panel is open; Properties and the Project Browser stay. Everything comes back when you close the panel or Revit, or choose ⋮ &gt; Focus mode." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </CheckBox>
                             <CheckBox Style="{StaticResource ThemedCheck}" IsChecked="{Binding FollowAiDrawing, Mode=TwoWay}"
-                                      AutomationProperties.Name="Follow the AI's drawing">
+                                      AutomationProperties.Name="Follow the AI's work">
                                 <StackPanel>
-                                    <TextBlock Text="Follow the AI's drawing" TextWrapping="Wrap" />
-                                    <TextBlock Text="After each drawing step, zooms to what the AI just drew when it is off screen or too small to see. Never while you are in a command of your own." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="Follow the AI's work" TextWrapping="Wrap" />
+                                    <TextBlock Text="After each step, zooms the view to what the AI just built when it is off screen or too small to see. Never while you are in a command of your own." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
                     </Border>
 
-                    <!-- QUICK ASK: the floating AI button in the drawing area and its shortcut (QuickAskOptions, quickask.json; shared by the tabs). -->
+                    <!-- QUICK ASK: the floating AI button over the view and its shortcut (QuickAskOptions, quickask.json; shared by the tabs). -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="QUICK ASK" Style="{StaticResource SectionTitle}" />
@@ -2207,7 +2207,7 @@
                                       AutomationProperties.Name="Show the floating AI button">
                                 <StackPanel>
                                     <TextBlock Text="Show the floating AI button" TextWrapping="Wrap" />
-                                    <TextBlock Text="A round AI button in the drawing area's top-right corner: click it, press the shortcut or type AI, say what you want and press Enter. The request goes to the chat of that drawing; this panel can stay closed." Style="{StaticResource Caption}" />
+                                    <TextBlock Text="A round AI button in the top-right corner of the active view: click it or press the shortcut, say what you want and press Enter. The request goes to the chat of that model; this panel can stay closed." Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </CheckBox>
                             <Grid Margin="26,0,0,0">
@@ -2227,7 +2227,7 @@
                                        Text="{Binding QuickAskSettings.ShortcutError}"
                                        Visibility="{Binding QuickAskSettings.HasShortcutError, Converter={StaticResource Vis}}" />
                             <TextBlock Margin="26,4,0,0" Style="{StaticResource Caption}"
-                                       Text="Ctrl or Alt plus Space, a letter, a digit or F1-F12. AIBUTTON shows / hides the button; -AI asks on the command line." />
+                                       Text="Ctrl or Alt plus Space, a letter, a digit or F1-F12. The ribbon's AI Copilot tab has Quick Ask and AI Button (show / hide) too." />
                         </StackPanel>
                     </Border>
 
@@ -2260,10 +2260,10 @@
                         <StackPanel>
                             <TextBlock Text="LEARNING" Style="{StaticResource SectionTitle}" />
                             <TextBlock Style="{StaticResource Caption}"
-                                       Text="The AI keeps your rules, recipes, lessons and drawing style on this PC and uses them in every chat. Say &quot;remember ...&quot; or &quot;forget ...&quot; in a message. ⋮ &gt; Start learning records your own drawing for it." />
+                                       Text="The AI keeps your rules, recipes, lessons and modelling style on this PC and uses them in every chat. Say &quot;remember ...&quot; or &quot;forget ...&quot; in a message. ⋮ &gt; Start learning records your own work in Revit for it." />
                             <WrapPanel Margin="0,10,0,0">
                                 <Button Style="{StaticResource SecondaryButton}" Padding="12,5" Margin="0,0,8,4" Command="{Binding LearnStyleCommand}"
-                                        ToolTip="Sends &quot;Learn my style from this drawing&quot;: layers, text and dimension styles, wall thickness ..."
+                                        ToolTip="Sends &quot;Learn my style from this model&quot;: wall, door and window types, levels, text and dimension styles ..."
                                         AutomationProperties.Name="Learn my style">
                                     <StackPanel Orientation="Horizontal">
                                         <v:Icon Data="{StaticResource IconSparkle}" Width="12" Height="12" Foreground="{DynamicResource AccentText}" IsFilled="True" />
@@ -2398,7 +2398,7 @@
                         <StackPanel x:Name="Welcome" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="22,12,22,18" MaxWidth="440">
                             <Path Data="{StaticResource BrandMark}" Fill="{DynamicResource BrandBrush}" Stretch="Uniform" Width="46" Height="46"
                                   HorizontalAlignment="Center"
-                                  ToolTip="Describe it in plain words: the AI drafts it in your open drawing with Revit's own commands, step by step, while you watch. Ctrl+Z undoes any step." />
+                                  ToolTip="Describe it in plain words: the AI builds it in your open Revit model, step by step, while you watch. Every AI step is one Undo in Revit." />
                             <TextBlock x:Name="GreetingText" Text="{Binding Greeting}" FontFamily="{StaticResource DisplayFont}" FontSize="27"
                                        FontWeight="Light" TextAlignment="Center" TextWrapping="Wrap" Margin="0,18,0,0" LineHeight="34"
                                        Foreground="{DynamicResource TextPrimary}" AutomationProperties.HeadingLevel="Level1" />
@@ -2439,7 +2439,7 @@
                 </ScrollViewer>
             </Grid>
 
-            <!-- Live status while a turn runs and no answer text streams: "Thinking... 0:42", "Typing Revit commands: ...". -->
+            <!-- Live status while a turn runs and no answer text streams: "Thinking... 0:42", "Building in Revit: ...". -->
             <StackPanel Grid.Row="1">
                 <Border x:Name="ActivityLine" Margin="16,2,16,6" Padding="2,3" Focusable="False"
                         Visibility="{Binding ShowActivity, Converter={StaticResource Vis}}"
@@ -2671,7 +2671,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- CLICK TO POINT: Revit waits for a click in the drawing (the user's + > Pick a point, or the AI's pick_point). -->
+                <!-- CLICK TO POINT: Revit waits for a click in the view (the user's + > Pick a point, or the AI's pick_point). -->
                 <Border x:Name="PickBanner" Margin="12,0,12,8" Padding="12,9,8,9" CornerRadius="16" BorderThickness="1"
                         Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource AccentSoftLine}"
                         Visibility="{Binding ShowPickBanner, Converter={StaticResource Vis}}"
@@ -2782,7 +2782,7 @@
                         </Grid>
                     </Border>
 
-                    <!-- What goes with the message: the drawing, web research, the Revit selection, attachments. -->
+                    <!-- What goes with the message: the model, web research, the Revit selection, attachments. -->
                     <WrapPanel x:Name="ContextRow" Margin="10,10,10,0">
                         <Border x:Name="DrawingPill" CornerRadius="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={StaticResource PillRadius}}" Padding="9,4,11,4" Margin="0,0,6,4" Background="{DynamicResource SurfaceAltBackground}"
                                 ToolTip="{Binding DocumentText}" AutomationProperties.Name="{Binding DocumentText}">
@@ -2873,7 +2873,7 @@
                              AutomationProperties.HelpText="Enter sends, Shift+Enter adds a new line">
                         <TextBox.Style>
                             <Style TargetType="TextBox" BasedOn="{StaticResource ComposerBox}">
-                                <Setter Property="Tag" Value="Ask AI Copilot to draw or check the drawing" />
+                                <Setter Property="Tag" Value="Ask AI Copilot to build or check the model" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Voice.IsActive}" Value="True">
                                         <Setter Property="Tag" Value="{Binding ComposerPlaceholder}" />
@@ -2913,14 +2913,14 @@
                                             <TextBlock Text="Attach images or PDFs" Margin="12,0,0,0" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
-                                    <!-- Click to point: click points in the drawing; their coordinates go into the message. -->
+                                    <!-- Click to point: click points in the view; their coordinates go into the message. -->
                                     <Button x:Name="PointButton" Style="{StaticResource MenuItemButton}" Command="{Binding PickPointCommand}"
                                             Visibility="{Binding CanPickPoint, Converter={StaticResource Vis}}"
-                                            ToolTip="Point: click one or more points in the drawing (Enter when done, Esc cancels). Their coordinates go into your message, e.g. [point 12'-6&quot;,30'-0&quot; (150,360)]."
+                                            ToolTip="Point: click one or more points in a plan view (Enter when done, Esc cancels). Their coordinates go into your message, e.g. [point 12'-6&quot;,30'-0&quot; (150,360)]."
                                             AutomationProperties.Name="Point">
                                         <StackPanel Orientation="Horizontal">
                                             <v:Icon Data="{StaticResource IconPin}" Width="15" Height="15" />
-                                            <TextBlock Text="Pick points in the drawing" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="Pick points in the view" Margin="12,0,0,0" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                     <!-- Web research: lets the AI search the internet for ideas (shared by all tabs, next message on). -->
@@ -2963,7 +2963,7 @@
                                         </StackPanel>
                                     </Button>
                                     <Button Style="{StaticResource MenuItemButton}" Command="{Binding SecondOpinionCommand}"
-                                            ToolTip="Another AI checks the drawing (read-only) and lists what to fix" AutomationProperties.Name="Ask for a second opinion"
+                                            ToolTip="Another AI checks the model (read-only) and lists what to fix" AutomationProperties.Name="Ask for a second opinion"
                                             Visibility="{Binding HasFeatures, Converter={StaticResource Vis}}">
                                         <StackPanel Orientation="Horizontal">
                                             <v:Icon Data="{StaticResource IconShield}" Width="15" Height="15" />
@@ -3039,10 +3039,10 @@
                             </Border>
                         </Popup>
 
-                        <!-- Drafting speed: Watch (pauses so you can follow every input) or Fast; a click switches. -->
+                        <!-- Building speed: Watch (pauses so you can follow every element) or Fast; a click switches. -->
                         <Button x:Name="WatchPill" Grid.Column="2" Style="{StaticResource PillButton}" Height="34" Margin="2,0,0,0" Padding="9,0,11,0"
                                 Command="{Binding FastPaceCommand}" Visibility="{Binding IsWatchPace, Converter={StaticResource Vis}}"
-                                ToolTip="Watch: a short pause after every typed value, so you can follow each command in Revit. Click for Fast."
+                                ToolTip="Watch: a short pause after every element (each wall of a chain), so you can follow each step in Revit. Click for Fast."
                                 AutomationProperties.Name="Watch mode" AutomationProperties.HelpText="Click to switch to Fast mode">
                             <StackPanel Orientation="Horizontal">
                                 <v:Icon Data="{StaticResource IconEye}" Width="15" Height="15" StrokeThickness="1.4" />
@@ -3051,7 +3051,7 @@
                         </Button>
                         <Button x:Name="FastPill" Grid.Column="2" Style="{StaticResource PillButton}" Height="34" Margin="2,0,0,0" Padding="9,0,11,0"
                                 Command="{Binding WatchPaceCommand}" Visibility="{Binding IsFastPace, Converter={StaticResource Vis}}"
-                                ToolTip="Fast: commands are typed without pauses. Click for Watch."
+                                ToolTip="Fast: elements are built without pauses. Click for Watch."
                                 AutomationProperties.Name="Fast mode" AutomationProperties.HelpText="Click to switch to Watch mode">
                             <StackPanel Orientation="Horizontal">
                                 <v:Icon Data="{StaticResource IconBolt}" Width="15" Height="15" StrokeThickness="1.4" />

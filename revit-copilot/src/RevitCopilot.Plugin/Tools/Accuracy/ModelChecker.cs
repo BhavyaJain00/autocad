@@ -226,13 +226,18 @@ internal static class ModelChecker
             foreach (var (from, to) in Gaps(covered, 0, wall.Length).Where(g => g.To - g.From >= 1))
             {
                 var junction = string.Empty;
-                if (from <= 0.01 && JunctionWith(c.Floor, wall, wall.From) is { } atStart)
+                var joined = from <= 0.01 ? JunctionWith(c.Floor, wall, wall.From)
+                    : to >= wall.Length - 0.01 ? JunctionWith(c.Floor, wall, wall.To)
+                    : null;
+                if (joined is not null)
                 {
-                    junction = $": a gap at the junction with wall {atStart}";
-                }
-                else if (to >= wall.Length - 0.01 && JunctionWith(c.Floor, wall, wall.To) is { } atEnd)
-                {
-                    junction = $": a gap at the junction with wall {atEnd}";
+                    // A wall drawn to the face of the wall it meets: Revit joins them, the room stays closed.
+                    if (to - from <= (joined.Thickness / 2) + SizeTolerance)
+                    {
+                        continue;
+                    }
+
+                    junction = $": a gap at the junction with wall {joined.Id}";
                 }
 
                 if (Allow("wall_gap"))
@@ -269,8 +274,8 @@ internal static class ModelChecker
         }
     }
 
-    private static string? JunctionWith(PlanFloor floor, PlanWall wall, Pt end) =>
-        floor.Walls.FirstOrDefault(w => !ReferenceEquals(w, wall) && w.Contains(end, 0.01))?.Id;
+    private static PlanWall? JunctionWith(PlanFloor floor, PlanWall wall, Pt end) =>
+        floor.Walls.FirstOrDefault(w => !ReferenceEquals(w, wall) && w.Contains(end, 0.01));
 
     private static bool ContinuesInto(PlanFloor floor, PlanWall wall, Pt p) =>
         floor.Walls.Any(w => !ReferenceEquals(w, wall) && w.Contains(p, SizeTolerance));

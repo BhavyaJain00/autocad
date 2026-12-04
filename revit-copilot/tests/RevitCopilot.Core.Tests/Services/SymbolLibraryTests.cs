@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using RevitCopilot.Core.Services;
 using RevitCopilot.Core.Tools;
@@ -161,17 +160,6 @@ public sealed class SymbolLibraryTests
     }
 
     [Fact]
-    public void The_bundle_library_file_is_up_to_date_with_the_code()
-    {
-        var path = Path.Combine(RepositoryRoot(), "deploy", "RevitCopilot.bundle", "Contents", SymbolLibrary.BundleFolder, SymbolLibrary.FileName);
-        Assert.True(File.Exists(path), $"{path} is missing: run scripts\\make-symbol-library.ps1.");
-        var onDisk = File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
-        var expected = SymbolLibraryDxf.Write().Replace("\r\n", "\n", StringComparison.Ordinal);
-        Assert.True(onDisk == expected, "The bundle's symbol library is out of date: run scripts\\make-symbol-library.ps1.");
-        Assert.Empty(DxfReader.Validate(File.ReadAllText(path)));
-    }
-
-    [Fact]
     public void The_legend_has_a_row_per_symbol_the_symbols_fit_and_the_draft_note_follows()
     {
         var rows = SymbolLibrary.Of(ServiceDiscipline.Plumbing);
@@ -231,16 +219,5 @@ public sealed class SymbolLibraryTests
         var index = text.IndexOf(find, StringComparison.Ordinal);
         Assert.True(index >= 0, "test pattern not found: " + find);
         return text[..index] + replacement + text[(index + find.Length)..];
-    }
-
-    private static string RepositoryRoot([CallerFilePath] string sourceFile = "")
-    {
-        var directory = new FileInfo(sourceFile).Directory;
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "RevitCopilot.sln")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found from " + sourceFile);
     }
 }

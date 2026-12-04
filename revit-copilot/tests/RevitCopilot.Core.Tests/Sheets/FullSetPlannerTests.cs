@@ -301,7 +301,7 @@ public sealed class FullSetPlannerTests
         Assert.Equal("Elevation", DraftingGuides.Match("front elevation")[0].Name);
         var guide = DraftingGuides.All.Single(g => g.Name == "Full drawing set");
         Assert.True(guide.Text.Length < 1_200, guide.Text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        foreach (var tool in new[] { "plan_full_set", "arrange_drawings", "create_sheets", "plot_to_pdf" })
+        foreach (var tool in new[] { "plan_drawing_set", "create_drawing_set", "create_views", "create_sheets", "export_pdf" })
         {
             Assert.Contains(tool, guide.Text, StringComparison.Ordinal);
         }

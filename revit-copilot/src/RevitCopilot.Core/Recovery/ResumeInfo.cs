@@ -141,8 +141,9 @@ public sealed record ResumeInfo
     }
 
     /// <summary>
-    /// The plain-words summary for the AI and the card: "The job 'G+1 house' on House-G1.dwg stopped because Revit
-    /// closed. Done: Setup, Outer walls. Remaining: Inner walls, Doors. 'Inner walls' was interrupted after step 12 of 25..."
+    /// The plain-words summary for the AI and the card: "The job 'G+1 house' on House-G1.rvt did not finish: Revit
+    /// closed (or crashed) while it was in progress. Done: Setup, Outer walls. Remaining: Inner walls, Doors. 'Inner walls'
+    /// was interrupted after 12 of 25 steps..."
     /// </summary>
     public string Summarize()
     {
@@ -177,7 +178,7 @@ public sealed record ResumeInfo
         if (Interrupted is { } run)
         {
             text.Append(' ').Append(CultureInfo.InvariantCulture, $"'{run.Title}' was {run.State} after {run.CompletedSteps.Count} of {run.StepsTotal} steps");
-            text.Append(run.RemainingSteps.Count > 0 ? $"; not typed: steps {string.Join(", ", run.RemainingSteps.Take(12))}{(run.RemainingSteps.Count > 12 ? ", ..." : string.Empty)}." : ".");
+            text.Append(run.RemainingSteps.Count > 0 ? $"; not done: steps {string.Join(", ", run.RemainingSteps.Take(12))}{(run.RemainingSteps.Count > 12 ? ", ..." : string.Empty)}." : ".");
             if (run.Reason is { Length: > 0 } why)
             {
                 text.Append(" Reason: ").Append(why.TrimEnd('.')).Append('.');
@@ -185,7 +186,7 @@ public sealed record ResumeInfo
 
             if (run.Checkpoint is { Length: > 0 } checkpoint)
             {
-                text.Append(" Checkpoint '").Append(checkpoint).Append("' holds the drawing from before it.");
+                text.Append(" Checkpoint '").Append(checkpoint).Append("' holds the model from before it.");
             }
         }
 
@@ -195,10 +196,10 @@ public sealed record ResumeInfo
     /// <summary>What the AI should do next (part of get_resume_info's answer).</summary>
     public string Advice()
     {
-        var text = new StringBuilder("Before continuing, look at the drawing (get_drawing_info, capture_view): ");
+        var text = new StringBuilder("Before continuing, look at the model (get_model_info, capture_view): ");
         text.Append(Reason == ResumeReason.AutoCadStopped
-            ? "work after the user's last save may be missing, and a half-typed stage may be partly drawn. "
-            : "a half-typed stage may be partly drawn. ");
+            ? "work after the user's last save may be missing, and an interrupted stage may be partly built. "
+            : "an interrupted stage may be partly built. ");
         if (Interrupted?.Checkpoint is { Length: > 0 } checkpoint)
         {
             text.Append(CultureInfo.InvariantCulture, $"To redo the interrupted stage cleanly, restore_checkpoint '{checkpoint}' first (it asks the user). ");

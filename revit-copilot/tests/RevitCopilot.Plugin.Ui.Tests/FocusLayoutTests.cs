@@ -1,7 +1,6 @@
 using System.IO;
 using RevitCopilot.Core.Agents;
 using RevitCopilot.Core.Drafting;
-using RevitCopilot.Plugin.Inspect;
 using RevitCopilot.Plugin.Palette;
 using RevitCopilot.Plugin.Resources;
 using RevitCopilot.Plugin.ViewModels;
@@ -11,8 +10,7 @@ namespace RevitCopilot.Plugin.Ui.Tests;
 
 /// <summary>
 /// The focus layout: focus mode (ribbon minimised, ViewCube and navigation bar hidden, restored exactly, crash
-/// recovery), following the AI's drawing (zoom decision), the remembered palette width, the Focus button and settings,
-/// and the slim one-line header below 420 px. Renders artifacts\ui\21-*.png.
+/// recovery), the Focus button and settings, and the slim one-line header below 420 px. Renders artifacts\ui\21-*.png.
 /// </summary>
 public sealed class FocusLayoutTests : IDisposable
 {
@@ -200,66 +198,7 @@ public sealed class FocusLayoutTests : IDisposable
         new FocusLayoutController(new FakeSurface { Ribbon = 0 }, store).RecoverIfNeeded();
     }
 
-    // ------------------------------------------------------------------ follow the AI's drawing
-
-    [Fact]
-    public void Objects_inside_the_view_and_big_enough_keep_the_view()
-    {
-        var view = new PlanBox(0, 0, 400, 300);
-        Assert.Null(ViewFraming.Decide(view, new PlanBox(100, 100, 200, 180)));
-        Assert.Null(ViewFraming.Decide(view, new PlanBox(0, 0, 400, 300)));
-        Assert.Null(ViewFraming.Decide(view, new PlanBox(10, 10, 30, 10))); // 20 wide = 5% of the view: visible
-    }
-
-    [Fact]
-    public void Objects_outside_the_view_get_their_extents_with_a_ten_percent_margin()
-    {
-        var view = new PlanBox(0, 0, 400, 300); // aspect 0.75
-        var decision = ViewFraming.Decide(view, new PlanBox(500, 0, 900, 100));
-        Assert.NotNull(decision);
-        Assert.Equal(FramingReason.Outside, decision.Value.Reason);
-        var window = decision.Value.Window;
-
-        // 400 x 100 + 10% each side = 480 x 120, fitted to the 4:3 viewport = 480 x 360, centred on (700, 50).
-        Assert.Equal(480, window.Width, 6);
-        Assert.Equal(360, window.Height, 6);
-        Assert.Equal(700, window.CenterX, 6);
-        Assert.Equal(50, window.CenterY, 6);
-
-        // Partly outside counts as outside.
-        Assert.Equal(FramingReason.Outside, ViewFraming.Decide(view, new PlanBox(350, 100, 450, 200))!.Value.Reason);
-    }
-
-    [Fact]
-    public void Tiny_objects_are_zoomed_to_but_never_more_than_eight_times_in_one_call()
-    {
-        var view = new PlanBox(0, 0, 400, 300);
-        var decision = ViewFraming.Decide(view, new PlanBox(200, 150, 203, 152));
-        Assert.NotNull(decision);
-        Assert.Equal(FramingReason.TooSmall, decision.Value.Reason);
-        Assert.Equal(50, decision.Value.Window.Width, 6);  // 400 / 8
-        Assert.Equal(37.5, decision.Value.Window.Height, 6);
-        Assert.Equal(201.5, decision.Value.Window.CenterX, 6);
-
-        // A single point outside the view: centred there at the same limit.
-        var point = ViewFraming.Decide(view, new PlanBox(1000, 1000, 1000, 1000));
-        Assert.Equal(FramingReason.Outside, point!.Value.Reason);
-        Assert.Equal(50, point.Value.Window.Width, 6);
-
-        // Bad input never moves the view.
-        Assert.Null(ViewFraming.Decide(new PlanBox(0, 0, 0, 0), new PlanBox(1, 1, 2, 2)));
-        Assert.Null(ViewFraming.Decide(view, new PlanBox(double.NaN, 0, 1, 1)));
-    }
-
-    [Fact]
-    public void The_union_of_boxes_skips_invalid_ones()
-    {
-        Assert.Null(ViewFraming.Union([]));
-        var union = ViewFraming.Union([new PlanBox(0, 0, 1, 1), new PlanBox(double.NaN, 0, 1, 1), new PlanBox(-5, 2, 3, 9)]);
-        Assert.Equal(new PlanBox(-5, 0, 3, 9), union);
-    }
-
-    // ------------------------------------------------------------------ settings and palette width
+    // ------------------------------------------------------------------ settings
 
     [Fact]
     public void Focus_on_open_and_follow_drawing_default_to_on_also_for_older_settings_files()
@@ -272,22 +211,6 @@ public sealed class FocusLayoutTests : IDisposable
         Assert.Equal(ApprovalMode.AutoApprove, settings.ApprovalMode);
         Assert.True(settings.FocusModeOnOpen);
         Assert.True(settings.FollowAiDrawing);
-    }
-
-    [Fact]
-    public void The_palette_is_docked_460_wide_until_the_user_chooses_a_width()
-    {
-        Assert.Equal(460, PaletteHost.DefaultWidth);
-        Assert.Equal(460, new PaletteState().DockWidth);
-
-        // A file of the older version (430 px, never chosen by the user) docks at the new default.
-        var path = Path.Combine(_temp, "palette.json");
-        File.WriteAllText(path, "{ \"visible\": true, \"width\": 312, \"height\": 720 }");
-        Assert.Equal(460, new PaletteStateStore(path).Load().DockWidth);
-
-        Assert.Equal(520, new PaletteState { Width = 520, WidthChosen = true }.DockWidth);
-        Assert.Equal(PaletteHost.MinDockWidth, new PaletteState { Width = 150, WidthChosen = true }.DockWidth);
-        Assert.Equal(PaletteHost.MaxDockWidth, new PaletteState { Width = 3000, WidthChosen = true }.DockWidth);
     }
 
     [Fact]

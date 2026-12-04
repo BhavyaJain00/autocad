@@ -5,9 +5,9 @@ namespace RevitCopilot.Core.Learning;
 
 /// <summary>
 /// Writes a <see cref="UserRecording"/> as the readable Markdown file the AI learns from
-/// (knowledge\recordings\&lt;yyyy-MM-dd_HHmm&gt;_&lt;drawing&gt;.md): a summary (commands used, layers, objects, units),
-/// then the steps (<see cref="RecordingSteps"/>) with every command in order, what the user typed at each prompt
-/// (typed distances also in feet-inches) and the objects it created, modified or erased.
+/// (knowledge\recordings\&lt;yyyy-MM-dd_HHmm&gt;_&lt;model&gt;.md): a summary (commands used, levels, elements, units),
+/// then the steps (<see cref="RecordingSteps"/>) with every command in order (in Revit one Undo entry each, its "layer"
+/// being the level), what the user typed at prompts, if any, and the elements it created, modified or deleted.
 /// </summary>
 public static class RecordingMarkdown
 {
@@ -22,8 +22,9 @@ public static class RecordingMarkdown
         var drawing = recording.Drawings.FirstOrDefault() ?? "drawing";
         text.Append(TitlePrefix).Append(recording.Started.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)).Append(" - ").AppendLine(drawing);
         text.AppendLine();
-        text.AppendLine("What the user drew by hand in Revit while \"Learn from me\" was on, in order. The copilot's own commands are not");
-        text.AppendLine("included. Learn the user's way of drafting from it: reusable command sequences as recipes, clear habits as rules.");
+        text.AppendLine("What the user did by hand in Revit while \"Learn from me\" was on, in order (each numbered item is one Undo entry).");
+        text.AppendLine("The copilot's own changes are not included. Learn the user's way of working from it: repeatable sequences as");
+        text.AppendLine("recipes (written as tool calls), clear habits as rules.");
         text.AppendLine();
 
         AppendSummary(text, recording);
@@ -45,12 +46,13 @@ public static class RecordingMarkdown
         foreach (var name in recording.Drawings)
         {
             var units = recording.UnitsOf(name);
-            text.Append("- Drawing ").Append(name).AppendLine(units is null ? string.Empty : ": " + units.Describe());
+            text.Append("- Model ").Append(name).AppendLine(units is null ? string.Empty : ": " + units.Describe());
         }
 
         var layerChanges = recording.Actions.Count(a => a.Kind == RecordedActionKind.LayerChanged);
-        text.Append(CultureInfo.InvariantCulture, $"- {recording.ActionCount} actions ({recording.CommandCount} commands, {layerChanges} layer changes); objects: ")
-            .AppendLine(CultureInfo.InvariantCulture, $"{recording.TotalCreated} created, {recording.TotalModified} modified, {recording.TotalErased} erased");
+        var levels = layerChanges > 0 ? string.Create(CultureInfo.InvariantCulture, $", {layerChanges} level changes") : string.Empty;
+        text.Append(CultureInfo.InvariantCulture, $"- {recording.ActionCount} actions ({recording.CommandCount} commands{levels}); elements: ")
+            .AppendLine(CultureInfo.InvariantCulture, $"{recording.TotalCreated} created, {recording.TotalModified} modified, {recording.TotalErased} deleted");
         var use = recording.CommandUse();
         if (use.Count > 0)
         {
@@ -64,7 +66,7 @@ public static class RecordingMarkdown
             .ToList();
         if (layers.Count > 0)
         {
-            text.Append("- New objects by layer: ").AppendLine(string.Join(", ", layers.Take(15).Select(l => $"{l.Layer} ({l.Count})")));
+            text.Append("- New elements by level: ").AppendLine(string.Join(", ", layers.Take(15).Select(l => $"{l.Layer} ({l.Count})")));
         }
 
         if (recording.Overflow.Count > 0)
@@ -80,7 +82,7 @@ public static class RecordingMarkdown
             text.Append("- View changes (not listed): ").AppendLine(string.Join(", ", recording.ViewCommands.OrderByDescending(p => p.Value).Select(p => $"{p.Key} x{p.Value}")));
         }
 
-        text.AppendLine("- Lengths are in drawing units, with feet-inches in brackets. Points are (x,y) in drawing units.");
+        text.AppendLine("- Sizes are given with feet-inches. Points are (x,y) in plan: x east, y north.");
         text.AppendLine();
     }
 
@@ -96,10 +98,10 @@ public static class RecordingMarkdown
             switch (action.Kind)
             {
                 case RecordedActionKind.LayerChanged:
-                    text.Append("- Current layer set to **").Append(action.Name).AppendLine("**");
+                    text.Append("- Active level set to **").Append(action.Name).AppendLine("**");
                     break;
                 case RecordedActionKind.DrawingSwitched:
-                    text.Append("- Switched to the drawing **").Append(action.Name).AppendLine("**");
+                    text.Append("- Switched to the model **").Append(action.Name).AppendLine("**");
                     break;
                 case RecordedActionKind.Paused:
                     text.Append("- Recording paused at ").AppendLine(action.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
@@ -121,7 +123,7 @@ public static class RecordingMarkdown
         text.Append(CultureInfo.InvariantCulture, $"{number}. **{action.Name}**");
         if (!string.IsNullOrWhiteSpace(action.Layer))
         {
-            text.Append(" on layer ").Append(action.Layer);
+            text.Append(" on level ").Append(action.Layer);
         }
 
         text.Append(" (").Append(action.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture)).Append(action.Outcome switch
@@ -163,7 +165,7 @@ public static class RecordingMarkdown
 
         foreach (var obj in action.Objects)
         {
-            var verb = obj.Change switch { ObjectChange.Created => "Created", ObjectChange.Modified => "Modified", _ => "Erased" };
+            var verb = obj.Change switch { ObjectChange.Created => "Created", ObjectChange.Modified => "Modified", _ => "Deleted" };
             text.Append("   - ").Append(verb).Append(' ').Append(obj.Type).Append(" on ").Append(obj.Layer);
             text.AppendLine(obj.Text.Length > 0 ? ": " + obj.Text : string.Empty);
         }
@@ -172,7 +174,7 @@ public static class RecordingMarkdown
         var total = action.Created + action.Modified + action.Erased;
         if (total > described)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"   - ({total - described} more objects: {action.Created} created, {action.Modified} modified, {action.Erased} erased in all)");
+            text.AppendLine(CultureInfo.InvariantCulture, $"   - ({total - described} more elements: {action.Created} created, {action.Modified} modified, {action.Erased} deleted in all)");
         }
     }
 

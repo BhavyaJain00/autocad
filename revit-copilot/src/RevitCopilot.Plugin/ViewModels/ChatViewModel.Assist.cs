@@ -6,7 +6,7 @@ using RevitCopilot.Core.Recovery;
 namespace RevitCopilot.Plugin.ViewModels;
 
 /// <summary>
-/// The panel side of agent B's assistant features (<see cref="ICopilotAssist"/>: AI switching, "Ask before drawing",
+/// The panel side of agent B's assistant features (<see cref="ICopilotAssist"/>: AI switching, "Ask before building",
 /// second-opinion review, tutor mode) and of agent A's "Resume previous job" (<see cref="ResumeInfo"/>).
 /// </summary>
 public sealed partial class ChatViewModel
@@ -29,14 +29,14 @@ public sealed partial class ChatViewModel
         set => UpdateFeatures(f => f.AutoSwitch == value ? f : f with { AutoSwitch = value });
     }
 
-    /// <summary>Ask "Shall I draw this?" once before drawing a new plan.</summary>
+    /// <summary>Ask "Shall I build this?" once before building a new plan.</summary>
     public bool AskBeforeDrawing
     {
         get => Assist?.Features.AskBeforeDrawing ?? false;
         set => UpdateFeatures(f => f.AskBeforeDrawing == value ? f : f with { AskBeforeDrawing = value });
     }
 
-    /// <summary>A second AI reviews each finished drawing.</summary>
+    /// <summary>A second AI reviews each finished floor or drawing.</summary>
     public bool AutoReview
     {
         get => Assist?.Features.AutoReview ?? false;
@@ -86,7 +86,7 @@ public sealed partial class ChatViewModel
         }
     }
 
-    /// <summary>Asks another AI for a second opinion on the drawing (queued while this chat works).</summary>
+    /// <summary>Asks another AI for a second opinion on the model (queued while this chat works).</summary>
     public RelayCommand SecondOpinionCommand => _secondOpinionCommand ??= new RelayCommand(() =>
     {
         IsQuickMenuOpen = false;
@@ -100,7 +100,7 @@ public sealed partial class ChatViewModel
     /// <summary>
     /// Shows the "Resume previous job" card for <paramref name="info"/> (unless one for the same journal is already shown).
     /// Resume calls <paramref name="resume"/> (inside Revit: <c>PaletteHost</c> sends <c>ResumeMonitor.ResumePrompt</c> in
-    /// a tab bound to that drawing; it returns false when it could not, and the card stays open), or, when null, sends
+    /// a tab bound to that model; it returns false when it could not, and the card stays open), or, when null, sends
     /// <see cref="ResumeCardItem.ResumePrompt"/> in this tab. After a resume and on Dismiss, <paramref name="dismissed"/>
     /// is called so the journal is not offered again.
     /// </summary>

@@ -82,7 +82,7 @@ public sealed class McpEndToEndTests
         await WithInProcessClientAsync(revit, async client =>
         {
             Assert.Equal("revit", client.ServerInfo?.Name);
-            Assert.Contains("run_commands", client.ServerInstructions, StringComparison.Ordinal);
+            Assert.Contains("create_elements", client.ServerInstructions, StringComparison.Ordinal);
             var tools = await client.ListToolsAsync();
             Assert.Equal(["get_model_info", "create_wall", "revit_status", "ask_user", "update_plan", "recall_knowledge", "remember_rule", "save_recipe", "save_lesson", "forget", "list_recordings", "read_recording"], tools.Select(t => t.Name));
             var wall = tools.Single(t => t.Name == "create_wall").ProtocolTool;

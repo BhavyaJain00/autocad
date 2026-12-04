@@ -564,31 +564,34 @@ public sealed class DrawEntitiesTests
     // ---------------------------------------------------------------- the AI is told, and drawing calls count
 
     [Fact]
-    public void Instructions_prefer_draw_entities_for_new_objects_within_the_limits()
+    public void Instructions_use_the_revit_tools_within_the_limits()
     {
         var text = CopilotInstructions.Default;
         Assert.True(text.Length < 15_500, $"{text.Length} characters");
-        Assert.Contains("draw_entities {title, layer, origin, items:[{type, ...}]}", text, StringComparison.Ordinal);
-        Assert.Contains("Use it for ALL new objects; run_commands only for edits", text, StringComparison.Ordinal);
-        Assert.Contains("Never type TEXT or MTEXT", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("TEXT [\"J\",\"MC\"", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("DIMCONTINUE", text, StringComparison.Ordinal);
-        Assert.Contains(DraftingGuides.Match("hatch"), g => g.Text.Contains("draw_entities hatch items", StringComparison.Ordinal));
+        foreach (var tool in new[] { "create_elements", "add_dimensions", "tag_elements", "create_views", "setup_project", "check_model", "capture_view" })
+        {
+            Assert.Contains(tool, text, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("draw_entities", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("run_commands", text, StringComparison.Ordinal);
+        Assert.Contains(DraftingGuides.Match("dog-legged stair"), g => g.Text.Contains("dog_legged", StringComparison.Ordinal));
         Assert.All(DraftingGuides.All, g => Assert.True(g.Text.Length < 1_200, g.Name));
-        Assert.Contains("draw_entities", DraftingTools.UndoDefinition().Description, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Draw_entities_calls_count_as_drawing_stages_of_a_job()
+    public void Build_calls_count_as_stages_of_a_job()
     {
         var journal = new ConversationJournal();
-        journal.BeginJob("Draw a room");
-        journal.Observe(new ToolCallStarted("1", "draw_entities", "title: Walls", "revit"));
-        journal.Observe(new ToolCallFinished("1", true, "Created 8 objects"));
-        journal.Observe(new ToolCallStarted("2", "run_commands", "title: Openings", "revit"));
-        journal.Observe(new ToolCallFinished("2", true, "Typed 4 commands"));
-        journal.Observe(new ToolCallStarted("3", "draw_entities", "title: Text", "revit"));
-        journal.Observe(new ToolCallFinished("3", false, "Nothing was drawn", "bad item"));
+        journal.BeginJob("Build a room");
+        journal.Observe(new ToolCallStarted("1", "create_elements", "title: Walls", "revit"));
+        journal.Observe(new ToolCallFinished("1", true, "Created 4 walls"));
+        journal.Observe(new ToolCallStarted("2", "add_dimensions", "title: Dimensions", "revit"));
+        journal.Observe(new ToolCallFinished("2", true, "Added 2 dimension strings"));
+        journal.Observe(new ToolCallStarted("3", "create_elements", "title: Doors", "revit"));
+        journal.Observe(new ToolCallFinished("3", false, "Nothing was built", "bad item"));
+        journal.Observe(new ToolCallStarted("4", "capture_view", "view: GROUND FLOOR", "revit"));
+        journal.Observe(new ToolCallFinished("4", true, "Picture of GROUND FLOOR"));
         Assert.Equal(2, journal.DrawingStages);
     }
 }

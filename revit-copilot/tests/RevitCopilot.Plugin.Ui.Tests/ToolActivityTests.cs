@@ -1,19 +1,17 @@
 using System.IO;
 using System.Text.Json.Nodes;
-using System.Windows;
-using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using RevitCopilot.Core.Agents;
-using RevitCopilot.Core.Drafting;
-using RevitCopilot.Core.Json;
+using RevitCopilot.Core.Learning;
 using RevitCopilot.Core.Panel;
 using RevitCopilot.Core.Tools;
+using RevitCopilot.Plugin.Tools;
 using RevitCopilot.Plugin.ViewModels;
 
 namespace RevitCopilot.Plugin.Ui.Tests;
 
-/// <summary>"CAD activity" rows: run_commands commands, plug-in reports, capture_view pictures (no rendering).</summary>
+/// <summary>"CAD activity" rows of the Revit tools: titles from the arguments, add-in reports, capture_view pictures (no rendering).</summary>
 public sealed class ToolActivityTests : IDisposable
 {
     private readonly string _temp;
@@ -37,96 +35,110 @@ public sealed class ToolActivityTests : IDisposable
     }
 
     [Fact]
-    public void Draw_entities_rows_show_the_call_title_and_object_count()
+    public void Every_registered_tool_and_bridge_tool_has_a_label()
+    {
+        var registry = ToolRegistry.CreateDefault();
+        Assert.All(registry.Definitions, d => Assert.True(ToolActivityText.IsKnown(d.Name), d.Name + " has no panel label."));
+
+        string[] named =
+        [
+            "get_model_info", "list_elements", "get_element", "list_types", "list_views", "capture_view", "pick_point", "get_selection", "select_elements",
+            "create_elements", "modify_elements", "set_parameters", "create_types", "delete_elements", "undo",
+            "create_checkpoint", "list_checkpoints", "restore_checkpoint", "get_resume_info",
+            "create_views", "set_active_view", "set_view_properties", "add_dimensions", "tag_elements", "create_sheets", "plan_drawing_set", "create_drawing_set", "export_pdf",
+            "validate_plan", "check_model", "setup_project", "load_family", "place_services_legend", "set_presentation_style", "export_view_png",
+            "revit_status", KnowledgeTools.RecallKnowledge, KnowledgeTools.RememberRule, KnowledgeTools.SaveRecipe, KnowledgeTools.SaveLesson,
+            KnowledgeTools.Forget, KnowledgeTools.LearnStyleFromModel, KnowledgeTools.ListRecordings, KnowledgeTools.ReadRecording,
+        ];
+        Assert.All(named, n => Assert.True(ToolActivityText.IsKnown(n), n));
+        Assert.Equal("Checking the Revit connection", ToolActivityText.Title("revit_status", ActivityState.Running));
+        Assert.Equal("Selected elements to show you", ToolActivityText.Title("select_elements", ActivityState.Succeeded));
+        Assert.False(ToolActivityText.IsKnown("select_objects"));
+    }
+
+    [Fact]
+    public void Build_rows_say_what_is_built_and_keep_the_call_title_as_subtitle()
     {
         var group = new ActivityGroupItem();
-        var row = group.Add("c1", DrawEntitiesTool.Name, "title: Outer walls, items: 3 items", "revit");
-        Assert.True(row.IsDrawEntities);
+        var row = group.Add("c1", "create_elements", "title: Outer walls, items: 1 item", "revit");
+        Assert.True(row.IsBuild);
         Assert.Equal(ActivityKind.Other, row.Kind);
-        Assert.Equal("Drawing objects", row.Title);
+        Assert.Equal("Creating elements", row.Title);
+        Assert.Equal("Outer walls", row.SubtitleText);
 
-        row.ApplyArguments(new JsonObject
-        {
-            ["title"] = "Outer walls",
-            ["items"] = new JsonArray(new JsonObject { ["type"] = "line" }, new JsonObject { ["type"] = "line" }, new JsonObject { ["type"] = "text" }),
-        });
-        Assert.Equal("Outer walls", row.Title);
-        Assert.Equal("3 objects", row.SubtitleText);
-        Assert.Equal("Drew objects", ToolActivityText.Title(DrawEntitiesTool.Name, ActivityState.Succeeded));
+        row.ApplyArguments(OuterWalls());
+        Assert.Equal("Creating walls", row.Title);
+        Assert.Equal("Outer walls (9\")", row.SubtitleText);
+        Assert.Equal("Outer walls (9\")", row.CallTitle);
+
+        row.Finish(true, "Created 4 walls.", null);
+        Assert.Equal("Created 4 walls", row.Title);
+
+        var failed = group.Add("c2", "create_elements", "title: Doors", "revit");
+        failed.ApplyArguments(new JsonObject { ["title"] = "Doors", ["items"] = new JsonArray(new JsonObject { ["type"] = "door" }) });
+        Assert.Equal("Creating a door", failed.Title);
+        failed.Finish(false, "items[0]: no wall at the point.", null);
+        Assert.Equal("Create a door", failed.Title);
     }
 
-    [Fact]
-    public void Command_echo_shows_inputs_like_the_command_line()
-    {
-        Assert.Equal("LINE  0,0 -> @30'<0 -> @40'<90", new CommandStepItem(1, "line", ["0,0", "@30'<0", "@40'<90", ""], null).Text);
-        Assert.Equal("OFFSET  9\" -> ↵ -> 15',20'", new CommandStepItem(2, "OFFSET", ["9\"", "", "15',20'", "", ""], null).Text);
-        Assert.Equal("REGEN", new CommandStepItem(3, " regen ", [], null).Text);
-        Assert.Equal("ZOOM  E", new CommandStepItem(4, "ZOOM", ["E"], "fit the plan").Text);
-        Assert.Equal("-LAYER", new CommandStepItem(5, "-layer", ["", ""], null).Text);
-
-        var shortened = CommandEcho.FormatInputs(["0,0", "@30'<0", "@40'<90", "@30'<180", "C"], 30);
-        Assert.Equal("0,0 -> @30'<0 -> … +3 more", shortened);
-        Assert.True(shortened.Length <= 30);
-        Assert.Equal("0,0 -> @30'<0 -> @40'<90 -> @30'<180 -> C", CommandEcho.FormatInputs(["0,0", "@30'<0", "@40'<90", "@30'<180", "C"], int.MaxValue));
-
-        var pline = new CommandStepItem(1, "PLINE", [.. Enumerable.Range(0, 40).Select(i => $"@{i + 1}'<{i * 9}"), ""], "outer face");
-        Assert.True(pline.Text.Length <= CommandEcho.DefaultMaxLength, pline.Text);
-        Assert.EndsWith("more", pline.Text, StringComparison.Ordinal);
-        Assert.Contains("@40'<351", pline.ToolTip, StringComparison.Ordinal);
-        Assert.Contains("outer face", pline.ToolTip, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Run_commands_summary_gives_the_title_and_command_count()
-    {
-        Assert.True(RunCommandsSummary.TryParse("title: Outer walls, steps: 3 items", out var title, out var count));
-        Assert.Equal("Outer walls", title);
-        Assert.Equal(3, count);
-
-        Assert.True(RunCommandsSummary.TryParse("steps: 1 item, title: Plot boundary", out title, out count));
-        Assert.Equal("Plot boundary", title);
-        Assert.Equal(1, count);
-
-        Assert.False(RunCommandsSummary.TryParse("", out _, out _));
-        Assert.False(RunCommandsSummary.TryParse("layer: A-WALL", out _, out _));
-    }
+    [Theory]
+    [InlineData("create_elements", """{"items":[{"type":"door"},{"type":"window"},{"type":"window"}]}""", "Created 3 doors and windows")]
+    [InlineData("create_elements", """{"items":[{"type":"walls","points":["0,0","10',0","10',10'"],"closed":false},{"type":"wall","from":"0,0","to":"0,10'"}]}""", "Created 3 walls")]
+    [InlineData("create_elements", """{"items":[{"type":"level"},{"type":"room"},{"type":"stair"}]}""", "Created 3 elements")]
+    [InlineData("create_elements", """{"items":[{"type":"room"}]}""", "Created 1 room")]
+    [InlineData("create_views", """{"items":[{"kind":"elevation","direction":"all"}]}""", "Created 4 elevations")]
+    [InlineData("create_views", """{"items":[{"kind":"section"},{"kind":"floor_plan"}]}""", "Created 2 views")]
+    [InlineData("create_sheets", """{"sheets":[{"number":"A-101"},{"number":"A-102"}]}""", "Created 2 sheets")]
+    [InlineData("add_dimensions", """{"view":"GROUND FLOOR","items":[{"kind":"wall_chain"},{"kind":"overall"}]}""", "Added 2 dimension strings")]
+    [InlineData("tag_elements", """{"categories":["rooms","doors","windows"]}""", "Tagged rooms, doors and windows")]
+    [InlineData("delete_elements", """{"ids":["1001","1002"]}""", "Deleted 2 elements")]
+    [InlineData("modify_elements", """{"operations":[{"op":"move","ids":["1001","1002","1003"]}]}""", "Moved 3 elements")]
+    [InlineData("modify_elements", """{"operations":[{"op":"move","ids":["1"]},{"op":"rotate","ids":["2"]}]}""", "Changed 2 elements")]
+    [InlineData("set_parameters", """{"items":[{"id":"1001"}]}""", "Set parameters of 1 element")]
+    [InlineData("list_elements", """{"category":"OST_Walls"}""", "Listed walls")]
+    [InlineData("list_types", """{"category":"Doors"}""", "Listed door types")]
+    [InlineData("undo", """{"count":3}""", "Undid the last 3 steps")]
+    [InlineData("undo", """{"count":1}""", "Undid the last step")]
+    [InlineData("capture_view", """{"view":"FRONT ELEVATION"}""", "Looked at FRONT ELEVATION")]
+    [InlineData("capture_view", """{"view":"312456"}""", "Looked at the model")]
+    [InlineData("create_elements", """{"items":"not an array"}""", "Created elements")]
+    public void Done_titles_come_from_the_arguments(string tool, string arguments, string expected) =>
+        Assert.Equal(expected, ToolActivityText.Title(tool, ActivityState.Succeeded, JsonNode.Parse(arguments)!.AsObject()));
 
     [Fact]
-    public void Run_commands_row_uses_the_cli_summary_until_the_plug_in_reports_the_call() => Sta.Run(async () =>
+    public void Build_row_uses_the_cli_summary_until_the_add_in_reports_the_call() => Sta.Run(async () =>
     {
         var backend = FakeBackend.Create();
         var vm = Create(backend);
         backend.HoldOpen = true;
-        backend.Script.Add(new ToolCallStarted("c1", "run_commands", "title: Outer walls, steps: 2 items", "revit"));
-        vm.ComposerText = "Draw the outer walls";
+        backend.Script.Add(new ToolCallStarted("c1", "create_elements", "title: Outer walls, items: 1 item", "revit"));
+        vm.ComposerText = "Build the outer walls";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.Items.OfType<ActivityGroupItem>().Any(), "row");
         var row = vm.Items.OfType<ActivityGroupItem>().Single().Rows.Single();
-        Assert.Equal(ActivityKind.Commands, row.Kind);
-        Assert.Equal("Outer walls", row.Title);
-        Assert.Equal("2 commands", row.SubtitleText);
-        Assert.False(row.HasSteps);
+        Assert.Equal("Creating elements", row.Title);
+        Assert.Equal("Outer walls", row.SubtitleText);
+        Assert.Equal("Building in Revit: Outer walls", ActivityStatus.Label(false, row, false));
 
         IToolActivitySink sink = vm;
         var arguments = OuterWalls();
-        sink.OnToolCallStarting("run_commands", arguments);
+        sink.OnToolCallStarting("create_elements", arguments);
         arguments["title"] = "changed by the caller later";
         await Sta.Settle();
-        Assert.True(row.HasSteps);
-        Assert.Equal("Outer walls (9\")", row.Title);
-        Assert.Equal(["PLINE  0,0 -> @30'<0 -> @40'<90 -> @30'<180 -> C", "OFFSET  9\" -> L -> 15',20'"], row.Steps.Select(s => s.Text));
-        Assert.Equal("plot boundary", row.Steps[0].Note);
+        Assert.True(row.HasCallDetails);
+        Assert.Equal("Creating walls", row.Title);
+        Assert.Equal("Outer walls (9\")", row.SubtitleText);
 
-        sink.OnToolCallFinished("run_commands", OuterWalls(), new ToolResult
+        sink.OnToolCallFinished("create_elements", OuterWalls(), new ToolResult
         {
             Success = true,
-            Message = "2 commands finished.",
-            CreatedIds = [0x2A1, 0x2A2],
-            DeletedIds = [0x1F0],
-            Warnings = ["OFFSET was left waiting at \"Select object to offset or [Exit/Undo] <Exit>:\" - pressed Esc."],
+            Message = "Created 4 walls.",
+            CreatedIds = [1001, 1002, 1003, 1004],
+            DeletedIds = [990],
+            Warnings = ["Highlighted walls overlap."],
         });
         await Sta.Settle();
-        Assert.Equal("2 created · 1 erased", row.OutcomeText);
+        Assert.Equal("4 created · 1 deleted", row.OutcomeText);
         Assert.Single(row.Warnings);
         Assert.True(row.IsRunning);
 
@@ -141,31 +153,32 @@ public sealed class ToolActivityTests : IDisposable
         var backend = FakeBackend.Create();
         var vm = Create(backend);
         backend.HoldOpen = true;
-        vm.ComposerText = "Draw";
+        vm.ComposerText = "Build";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.IsBusy, "busy");
 
         IToolActivitySink sink = vm;
-        var first = Layers();
+        var first = Levels();
         var second = OuterWalls();
-        sink.OnToolCallStarting("run_commands", first);
-        sink.OnToolCallFinished("run_commands", first, new ToolResult { Success = true, Message = "3 layers" });
+        sink.OnToolCallStarting("create_elements", first);
+        sink.OnToolCallFinished("create_elements", first, new ToolResult { Success = true, Message = "2 levels" });
         await Sta.Settle();
         Assert.Empty(vm.Items.OfType<ActivityGroupItem>());
 
-        vm.Apply(new ToolCallStarted("a", "run_commands", "title: Layers, steps: 2 items", "revit"), CurrentTurn(vm));
-        vm.Apply(new ToolCallStarted("b", "run_commands", "title: Outer walls (9\"), steps: 2 items", "revit"), CurrentTurn(vm));
+        vm.Apply(new ToolCallStarted("a", "create_elements", "title: Levels, items: 2 items", "revit"), CurrentTurn(vm));
+        vm.Apply(new ToolCallStarted("b", "create_elements", "title: Outer walls (9\"), items: 1 item", "revit"), CurrentTurn(vm));
         var rows = vm.Items.OfType<ActivityGroupItem>().Single().Rows;
         Assert.True(rows[0].HasCallDetails);
         Assert.True(rows[0].HasResultDetails);
         Assert.False(rows[1].HasCallDetails);
+        Assert.Equal("Creating levels", rows[0].Title);
 
-        sink.OnToolCallStarting("run_commands", second);
-        sink.OnToolCallFinished("run_commands", second, new ToolResult { Success = true, CreatedIds = [1, 2] });
+        sink.OnToolCallStarting("create_elements", second);
+        sink.OnToolCallFinished("create_elements", second, new ToolResult { Success = true, CreatedIds = [1, 2] });
         await Sta.Settle();
         Assert.Equal("2 created", rows[1].OutcomeText);
         Assert.Null(rows[0].OutcomeText);
-        Assert.Equal("-LAYER  M -> A-WALL -> C -> 7 -> A-WALL", rows[0].Steps[0].Text);
+        Assert.Equal("Creating walls", rows[1].Title);
 
         backend.Release();
         await send;
@@ -178,44 +191,45 @@ public sealed class ToolActivityTests : IDisposable
         var backend = FakeBackend.Create();
         var vm = Create(backend);
         IToolActivitySink sink = vm;
-        sink.OnToolCallStarting("run_commands", OuterWalls());
-        sink.OnToolCallFinished("run_commands", OuterWalls(), new ToolResult { Success = true, CreatedIds = [1] });
+        sink.OnToolCallStarting("create_elements", OuterWalls());
+        sink.OnToolCallFinished("create_elements", OuterWalls(), new ToolResult { Success = true, CreatedIds = [1] });
         await Sta.Settle();
 
-        backend.Script.Add(new ToolCallStarted("c1", "run_commands", "title: Outer walls, steps: 2 items", "revit"));
-        backend.Script.Add(new ToolCallFinished("c1", true, "2 commands finished."));
-        vm.ComposerText = "Draw";
+        backend.Script.Add(new ToolCallStarted("c1", "create_elements", "title: Outer walls, items: 1 item", "revit"));
+        backend.Script.Add(new ToolCallFinished("c1", true, "Created 4 walls."));
+        vm.ComposerText = "Build";
         await vm.SendAsync();
         var row = vm.Items.OfType<ActivityGroupItem>().Single().Rows.Single();
         Assert.False(row.HasCallDetails);
         Assert.True(row.ShowResultLine);
-        Assert.Equal("2 commands finished.", row.ResultSummary);
+        Assert.Equal("Created 4 walls.", row.ResultSummary);
+        Assert.Equal("Created elements", row.Title);
         vm.Dispose();
     });
 
     [Fact]
-    public void Capture_view_row_says_looked_at_the_drawing_and_shows_the_picture() => Sta.Run(async () =>
+    public void Capture_view_row_says_looked_at_the_model_and_shows_the_picture() => Sta.Run(async () =>
     {
         var backend = FakeBackend.Create();
         var vm = Create(backend);
         backend.HoldOpen = true;
         backend.Script.Add(new ToolCallStarted("v1", "capture_view", string.Empty, "revit"));
-        vm.ComposerText = "What is in this drawing?";
+        vm.ComposerText = "What is in this model?";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.Items.OfType<ActivityGroupItem>().Any(), "row");
         var row = vm.Items.OfType<ActivityGroupItem>().Single().Rows.Single();
-        Assert.Equal("Looking at the drawing", row.Title);
+        Assert.Equal("Looking at the model", row.Title);
 
         IToolActivitySink sink = vm;
         sink.OnToolCallFinished("capture_view", null, new ToolResult
         {
             Success = true,
-            Message = "View 46' x 32'",
+            Message = "GROUND FLOOR, 46' x 32'",
             Images = [ToolImage.FromPng(TestImages.DrawingPng(320, 200))],
         });
-        vm.Apply(new ToolCallFinished("v1", true, "View 46' x 32'"), CurrentTurn(vm));
+        vm.Apply(new ToolCallFinished("v1", true, "GROUND FLOOR, 46' x 32'"), CurrentTurn(vm));
         await Sta.Settle();
-        Assert.Equal("Looked at the drawing", row.Title);
+        Assert.Equal("Looked at the model", row.Title);
         Assert.True(row.HasPicture);
         Assert.Equal(320, ((BitmapSource)row.Picture!).PixelWidth);
         Assert.Equal(string.Empty, row.SubtitleText);
@@ -226,66 +240,7 @@ public sealed class ToolActivityTests : IDisposable
     });
 
     [Fact]
-    public void Run_commands_report_marks_how_each_command_ended() => Sta.Run(async () =>
-    {
-        var backend = FakeBackend.Create();
-        var vm = Create(backend);
-        backend.HoldOpen = true;
-        backend.Script.Add(new ToolCallStarted("c1", "run_commands", "title: Outer walls (9\"), steps: 3 items", "revit"));
-        vm.ComposerText = "Draw the outer walls";
-        var send = vm.SendAsync();
-        await Sta.WaitUntil(() => vm.Items.OfType<ActivityGroupItem>().Any(), "row");
-        var row = vm.Items.OfType<ActivityGroupItem>().Single().Rows.Single();
-
-        var arguments = OuterWalls();
-        ((JsonArray)arguments["steps"]!).Add(new JsonObject { ["command"] = "LAYER", ["inputs"] = new JsonArray("S", "A-WALL", "") });
-        var report = new RunCommandsReport
-        {
-            Title = "Outer walls (9\")",
-            Outcome = RunOutcome.Completed,
-            Pace = "watch",
-            StepsTotal = 3,
-            StepsRun = 3,
-            Steps =
-            [
-                new StepReport { Step = 1, Command = "PLINE", Status = StepStatus.Finished, CreatedCount = 1 },
-                new StepReport
-                {
-                    Step = 2,
-                    Command = "OFFSET",
-                    Status = StepStatus.LeftWaiting,
-                    WaitingAt = "Select object to offset or [Exit/Undo] <Exit>:",
-                    Rejected = [new RejectedInput { Input = 2, Text = "L", Message = "Invalid selection" }],
-                },
-                new StepReport { Step = 3, Command = "-LAYER", Requested = "LAYER", Status = StepStatus.Finished },
-            ],
-            CreatedCount = 1,
-            ErasedCount = 2,
-            Warnings = ["LAYER opens a dialog; typed -LAYER instead."],
-        };
-        IToolActivitySink sink = vm;
-        sink.OnToolCallStarting("run_commands", arguments);
-        sink.OnToolCallFinished("run_commands", arguments, new ToolResult { Success = true, Message = report.Summarize(), Data = CopilotJson.ToNode(report) });
-        await Sta.Settle();
-
-        Assert.True(row.Steps[0].IsDone);
-        Assert.True(row.Steps[1].IsWarning);
-        Assert.Contains("Input 2 \"L\" rejected: Invalid selection.", row.Steps[1].Problem, StringComparison.Ordinal);
-        Assert.Contains("Still waiting at \"Select object to offset", row.Steps[1].Problem, StringComparison.Ordinal);
-        Assert.Equal("-LAYER", row.Steps[2].Command);
-        Assert.Equal("-LAYER  S -> A-WALL", row.Steps[2].Text);
-        Assert.Contains("Asked for LAYER", row.Steps[2].ToolTip, StringComparison.Ordinal);
-        Assert.Equal("1 created · 2 erased", row.OutcomeText);
-        Assert.Equal(["LAYER opens a dialog; typed -LAYER instead."], row.Warnings);
-        Assert.False(row.ShowResultLine);
-
-        backend.Release();
-        await send;
-        vm.Dispose();
-    });
-
-    [Fact]
-    public void Run_commands_row_shows_auto_fixes_and_the_checkpoint_and_export_rows_link_the_png() => Sta.Run(async () =>
+    public void Build_row_shows_its_checkpoint_and_the_export_row_links_the_png() => Sta.Run(async () =>
     {
         var backend = FakeBackend.Create();
         var revealed = new List<string>();
@@ -299,35 +254,25 @@ public sealed class ToolActivityTests : IDisposable
             FileRevealer = revealed.Add,
         };
         backend.HoldOpen = true;
-        backend.Script.Add(new ToolCallStarted("c1", "run_commands", "title: Outer walls, steps: 2 items", "revit"));
-        backend.Script.Add(new ToolCallStarted("e1", "export_view_png", "name: front", "revit"));
-        vm.ComposerText = "Draw the outer walls and export a PNG";
+        backend.Script.Add(new ToolCallStarted("c1", "create_elements", "title: Outer walls, items: 1 item", "revit"));
+        backend.Script.Add(new ToolCallStarted("e1", "export_view_png", "view: FRONT ELEVATION", "revit"));
+        vm.ComposerText = "Build the outer walls and export a PNG";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.Items.OfType<ActivityGroupItem>().Any(g => g.Rows.Count == 2), "rows");
         var rows = vm.Items.OfType<ActivityGroupItem>().Single().Rows;
 
-        var arguments = OuterWalls();
-        var report = new RunCommandsReport
-        {
-            Title = "Outer walls",
-            Outcome = RunOutcome.Completed,
-            Pace = "watch",
-            StepsTotal = 2,
-            StepsRun = 2,
-            Checkpoint = "before: Outer walls",
-            Steps =
-            [
-                new StepReport { Step = 1, Command = "PLINE", Status = StepStatus.Finished, CreatedCount = 1, AutoFixed = ["added the finishing Enter."] },
-                new StepReport { Step = 2, Command = "OFFSET", Status = StepStatus.Finished },
-            ],
-            CreatedCount = 2,
-        };
         IToolActivitySink sink = vm;
-        sink.OnToolCallStarting("run_commands", arguments);
-        sink.OnToolCallFinished("run_commands", arguments, new ToolResult { Success = true, Message = report.Summarize(), Data = CopilotJson.ToNode(report) });
+        sink.OnToolCallStarting("create_elements", OuterWalls());
+        sink.OnToolCallFinished("create_elements", OuterWalls(), new ToolResult
+        {
+            Success = true,
+            Message = "Created 4 walls.",
+            CreatedIds = [1001, 1002, 1003, 1004],
+            Data = new JsonObject { ["checkpoint"] = new JsonObject { ["name"] = "before Outer walls" } },
+        });
 
         var file = Path.Combine(_temp, "front_20261120-101500.png");
-        sink.OnToolCallFinished("export_view_png", new JsonObject { ["name"] = "front" }, new ToolResult
+        sink.OnToolCallFinished("export_view_png", new JsonObject { ["view"] = "FRONT ELEVATION" }, new ToolResult
         {
             Success = true,
             Message = "Exported.",
@@ -336,15 +281,12 @@ public sealed class ToolActivityTests : IDisposable
         await Sta.Settle();
 
         var walls = rows[0];
-        Assert.True(walls.Steps[0].HasAutoFixed);
-        Assert.Equal("Auto-fixed: added the finishing Enter.", walls.Steps[0].AutoFixedText);
-        Assert.Contains("Auto-fixed", walls.Steps[0].ToolTip, StringComparison.Ordinal);
-        Assert.False(walls.Steps[1].HasAutoFixed);
         Assert.True(walls.HasCheckpoint);
-        Assert.Contains("'before: Outer walls'", walls.CheckpointText, StringComparison.Ordinal);
+        Assert.Contains("'before Outer walls'", walls.CheckpointText, StringComparison.Ordinal);
         Assert.False(walls.HasExportFile);
 
         var export = rows[1];
+        Assert.False(export.HasCheckpoint);
         Assert.True(export.HasExportFile);
         Assert.Equal("front_20261120-101500.png", export.ExportFileName);
         Assert.True(vm.OpenExportFolderCommand.CanExecute(export.ExportFile));
@@ -357,30 +299,54 @@ public sealed class ToolActivityTests : IDisposable
     });
 
     [Fact]
+    public void Status_lines_say_what_happens_in_revit()
+    {
+        var group = new ActivityGroupItem();
+        Assert.Equal("Working in Revit", ActivityStatus.Label(false, null, false, new RevitTurnStatus(RevitTurnState.Drawing, 1)));
+        Assert.Equal("Waiting for Revit (2nd in line)", ActivityStatus.Label(false, null, false, new RevitTurnStatus(RevitTurnState.Waiting, 2)));
+        Assert.Equal("In Revit", new RevitTurnStatus(RevitTurnState.Drawing, 1).ShortText);
+
+        var dims = group.Add("d", "add_dimensions", "title: Dimensions GF, view: GROUND FLOOR", "revit");
+        Assert.Equal("Building in Revit: Dimensions GF", ActivityStatus.Label(false, dims, false));
+        var untitled = group.Add("t", "tag_elements", "categories: 3 items", "revit");
+        untitled.ApplyArguments(new JsonObject { ["categories"] = new JsonArray("rooms", "doors") });
+        Assert.Equal("Tagging rooms and doors", ActivityStatus.Label(false, untitled, false));
+        var look = group.Add("v", "capture_view", string.Empty, "revit");
+        Assert.Equal("Looking at the model", ActivityStatus.Label(false, look, false));
+        Assert.Equal("Using Some new tool", ActivityStatus.Label(false, group.Add("x", "some_new_tool", string.Empty, "revit"), false));
+        Assert.Equal("Thinking", ActivityStatus.Label(false, null, false));
+    }
+
+    [Fact]
     public void Inspect_tools_get_readable_titles()
     {
-        Assert.Equal("Listed layers", ToolActivityText.Title("list_layers", ActivityState.Succeeded));
-        Assert.Equal("Reading the drawing info", ToolActivityText.Title("get_drawing_info", ActivityState.Running));
-        Assert.Equal("Look at the drawing", ToolActivityText.Title("capture_view", ActivityState.Failed));
+        Assert.Equal("Listed views and sheets", ToolActivityText.Title("list_views", ActivityState.Succeeded));
+        Assert.Equal("Reading the model info", ToolActivityText.Title("get_model_info", ActivityState.Running));
+        Assert.Equal("Look at the model", ToolActivityText.Title("capture_view", ActivityState.Failed));
         Assert.Equal("Some new tool", ToolActivityText.Title("some_new_tool", ActivityState.Succeeded));
         Assert.Null(ToolActivityText.Outcome(new ToolResult { Success = true }));
         Assert.Equal("1 created · 2 changed", ToolActivityText.Outcome(new ToolResult { CreatedIds = [1], ModifiedIds = [2, 3] }));
+        Assert.Equal("1 deleted", ToolActivityText.Outcome(new ToolResult { DeletedIds = [7] }));
     }
 
     internal static JsonObject OuterWalls() => new()
     {
         ["title"] = "Outer walls (9\")",
-        ["steps"] = new JsonArray(
-            new JsonObject { ["command"] = "PLINE", ["inputs"] = new JsonArray("0,0", "@30'<0", "@40'<90", "@30'<180", "C"), ["note"] = "plot boundary" },
-            new JsonObject { ["command"] = "OFFSET", ["inputs"] = new JsonArray("9\"", "L", "15',20'", "") }),
+        ["items"] = new JsonArray(new JsonObject
+        {
+            ["type"] = "walls",
+            ["points"] = new JsonArray("2'4.5,3'4.5", "27'7.5,3'4.5", "27'7.5,36'7.5", "2'4.5,36'7.5"),
+            ["closed"] = true,
+            ["thickness"] = "9",
+        }),
     };
 
-    internal static JsonObject Layers() => new()
+    internal static JsonObject Levels() => new()
     {
-        ["title"] = "Layers",
-        ["steps"] = new JsonArray(
-            new JsonObject { ["command"] = "-LAYER", ["inputs"] = new JsonArray("M", "A-WALL", "C", "7", "A-WALL", "") },
-            new JsonObject { ["command"] = "-LAYER", ["inputs"] = new JsonArray("M", "A-DIMS", "C", "2", "A-DIMS", "") }),
+        ["title"] = "Levels",
+        ["items"] = new JsonArray(
+            new JsonObject { ["type"] = "level", ["name"] = "GROUND FLOOR", ["elevation"] = "1'6" },
+            new JsonObject { ["type"] = "level", ["name"] = "FIRST FLOOR", ["elevation"] = "12'" }),
     };
 
     private static TurnInfo CurrentTurn(ChatViewModel vm) => vm.CurrentTurn ?? throw new InvalidOperationException("No turn is running.");

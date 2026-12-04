@@ -109,10 +109,10 @@ public sealed class ComposerFeaturesTests : IDisposable
     }
 
     [Fact]
-    public void The_registry_offers_pick_point_get_selection_and_select_objects()
+    public void The_registry_offers_pick_point_get_selection_and_select_elements()
     {
         var registry = ToolRegistry.CreateDefault();
-        foreach (var name in new[] { ToolRegistry.PickPointTool, ToolRegistry.GetSelectionTool, ToolRegistry.SelectObjectsTool })
+        foreach (var name in new[] { ToolRegistry.PickPointTool, ToolRegistry.GetSelectionTool, ToolRegistry.SelectElementsTool })
         {
             Assert.True(registry.TryGet(name, out var spec), name);
             Assert.Empty(spec.Definition.Lint());
@@ -125,8 +125,8 @@ public sealed class ComposerFeaturesTests : IDisposable
         Assert.Empty(JsonSchemaValidator.Validate(pick.Definition.InputSchema, new JsonObject { ["prompt"] = "Click where the kitchen should go", ["count"] = 2 }));
         Assert.NotEmpty(JsonSchemaValidator.Validate(pick.Definition.InputSchema, new JsonObject { ["prompt"] = "x", ["count"] = 50 }));
         Assert.NotEmpty(JsonSchemaValidator.Validate(pick.Definition.InputSchema, new JsonObject()));
-        Assert.True(registry.TryGet(ToolRegistry.SelectObjectsTool, out var select));
-        Assert.Empty(JsonSchemaValidator.Validate(select.Definition.InputSchema, new JsonObject { ["handles"] = new JsonArray("2A3F", "2A40") }));
+        Assert.True(registry.TryGet(ToolRegistry.SelectElementsTool, out var select));
+        Assert.Empty(JsonSchemaValidator.Validate(select.Definition.InputSchema, new JsonObject { ["ids"] = new JsonArray("312456", 312470) }));
     }
 
     // ------------------------------------------------------------------ 📍 Point
@@ -316,7 +316,7 @@ public sealed class ComposerFeaturesTests : IDisposable
 
         // Idle: Add to queue starts at once; Remove and Clear.
         backend.HoldOpen = false;
-        vm.ComposerText = "What is in this drawing?";
+        vm.ComposerText = "What is in this model?";
         vm.AddToQueue();
         await Sta.WaitUntil(() => backend.Sent.Count == 3, "an idle queue to start at once");
         await Sta.WaitUntil(() => !vm.IsBusy, "that turn to end");
@@ -350,13 +350,13 @@ public sealed class ComposerFeaturesTests : IDisposable
         var prompts = new QuickPromptsViewModel(store);
         var (vm, _) = CreateChat(null, prompts, store);
 
-        Assert.Equal(["30x40 G+1 standard plan", "Add dimensions", "Review this plan", "Learn my style from this drawing", "Plot to PDF", "Electrical layout (draft)", "Colour elevation + PNG", "Full drawing set from this plan"], prompts.BuiltIns.Select(b => b.Title));
+        Assert.Equal(["30x40 G+1 standard plan", "Add dimensions", "Review this plan", "Learn my style from this model", "Export sheets to PDF", "Electrical layout (draft)", "Colour elevation + PNG", "Full drawing set from this plan"], prompts.BuiltIns.Select(b => b.Title));
         Assert.Equal(ChatViewModel.ReviewPrompt, prompts.BuiltIns[2].Text);
         vm.ToggleQuickMenuCommand.Execute(null);
         Assert.True(vm.IsQuickMenuOpen);
         vm.UseQuickPromptCommand.Execute(prompts.BuiltIns[1]);
         Assert.False(vm.IsQuickMenuOpen);
-        Assert.StartsWith("Add dimensions to this plan", vm.ComposerText, StringComparison.Ordinal);
+        Assert.StartsWith("Add dimensions to this floor plan", vm.ComposerText, StringComparison.Ordinal);
 
         Assert.True(vm.SaveQuickPromptCommand.CanExecute(null));
         vm.ComposerText = "Draw a 3 BHK on a 40' x 60' plot, east facing, with a car porch";

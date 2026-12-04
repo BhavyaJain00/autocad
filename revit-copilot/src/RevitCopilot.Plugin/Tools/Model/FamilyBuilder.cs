@@ -221,7 +221,9 @@ internal static class FamilyBuilder
 
         try
         {
-            var axis = Line.CreateBound(point, point + XYZ.BasisZ);
+            // Turn about the instance's own insertion point (hosted / face-based ones may sit off the given point).
+            var origin = instance.Location is LocationPoint { Point: { } located } ? located : point;
+            var axis = Line.CreateBound(origin, origin + XYZ.BasisZ);
             ElementTransformUtils.RotateElement(session.Doc, instance.Id, axis, degrees * Math.PI / 180.0);
             return degrees;
         }
@@ -264,10 +266,21 @@ internal static class FamilyBuilder
         }
     }
 
+    // The planar face of the host nearest to the point, preferring the faces things are placed on: a wall's sides, a
+    // floor's top, a ceiling's underside (else any face).
     private static (Reference Reference, XYZ Point, XYZ Normal)? NearestFace(Element host, XYZ point)
     {
+        Func<XYZ, bool> preferred = host switch
+        {
+            Wall => normal => Math.Abs(normal.Z) < 0.1,
+            Floor => normal => normal.Z > 0.9,
+            Ceiling => normal => normal.Z < -0.9,
+            _ => _ => true,
+        };
         (Reference Reference, XYZ Point, XYZ Normal)? best = null;
+        (Reference Reference, XYZ Point, XYZ Normal)? bestAny = null;
         var bestDistance = double.MaxValue;
+        var bestAnyDistance = double.MaxValue;
         foreach (var solid in Solids(host.get_Geometry(new Options { ComputeReferences = true })))
         {
             foreach (Face face in solid.Faces)
@@ -277,15 +290,22 @@ internal static class FamilyBuilder
                     continue;
                 }
 
-                if (projection.Distance < bestDistance)
+                var candidate = (planar.Reference, projection.XYZPoint, planar.FaceNormal);
+                if (projection.Distance < bestAnyDistance)
+                {
+                    bestAnyDistance = projection.Distance;
+                    bestAny = candidate;
+                }
+
+                if (preferred(planar.FaceNormal) && projection.Distance < bestDistance)
                 {
                     bestDistance = projection.Distance;
-                    best = (planar.Reference, projection.XYZPoint, planar.FaceNormal);
+                    best = candidate;
                 }
             }
         }
 
-        return best;
+        return best ?? bestAny;
     }
 
     private static IEnumerable<Solid> Solids(GeometryElement? geometry)

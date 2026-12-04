@@ -5,9 +5,13 @@ namespace RevitCopilot.Core.Tests;
 
 public sealed class JsonSchemaValidatorTests
 {
+    // An { x, y } object of numbers (the validator's nested-object paths, "$.start.x").
+    private static JsonObject XY(string description) =>
+        Schema.Object(description, Schema.Req("x", Schema.Number("X.")), Schema.Req("y", Schema.Number("Y.")));
+
     private static readonly JsonObject WallSchema = Schema.Object(
         Schema.Req("level", Schema.String("Level.", minLength: 1)),
-        Schema.Req("start", Schema.Point2D("Start.")),
+        Schema.Req("start", XY("Start.")),
         Schema.Opt("height", Schema.Number("Height.", minimum: 0, maximum: 100)),
         Schema.Opt("count", Schema.Integer("Count.", minimum: 1)),
         Schema.Opt("kind", Schema.String("Kind.", ["exterior", "interior"])),
@@ -104,7 +108,7 @@ public sealed class JsonSchemaValidatorTests
     public void Array_size_and_item_types()
     {
         var instance = Valid();
-        instance["ids"] = new JsonArray(1, "two", 3, 4);
+        instance["ids"] = new JsonArray(1, true, 3, 4); // ids are numbers or decimal text, never booleans
         var errors = JsonSchemaValidator.Validate(WallSchema, instance);
         Assert.Contains(errors, e => e.Contains("at most 3 item", StringComparison.Ordinal));
         Assert.Contains(errors, e => e.StartsWith("$.ids[1]:", StringComparison.Ordinal));

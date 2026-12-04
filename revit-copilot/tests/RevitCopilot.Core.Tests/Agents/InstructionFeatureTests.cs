@@ -18,8 +18,8 @@ public sealed class InstructionFeatureTests
         Assert.True(text.Length < 15_500, $"{text.Length} characters");
         Assert.Contains("state your assumptions in one line", text, StringComparison.Ordinal);
         Assert.Contains("ask_user only for blocking facts", text, StringComparison.Ordinal);
-        Assert.Contains("\"just draw\"", text, StringComparison.Ordinal);
-        Assert.Contains("Shall I draw this?", text, StringComparison.Ordinal);
+        Assert.Contains("\"just build\"", text, StringComparison.Ordinal);
+        Assert.Contains("Shall I build this?", text, StringComparison.Ordinal);
         Assert.Contains("work out every coordinate of every stage", text, StringComparison.Ordinal);
         Assert.Contains("queued calls run in order", text, StringComparison.Ordinal);
         Assert.Contains("if a recipe matches, reuse it", text, StringComparison.Ordinal);
@@ -36,7 +36,7 @@ public sealed class InstructionFeatureTests
 
         var tutor = CopilotInstructions.Compose(null, null, new TurnOptions { TutorMode = true });
         Assert.Contains("TURN SETTINGS", tutor, StringComparison.Ordinal);
-        Assert.Contains("OFFSET copies a line at a distance: used here for the 9", tutor, StringComparison.Ordinal);
+        Assert.Contains("Walls: Architecture > Wall, Location Line: Wall Centerline", tutor, StringComparison.Ordinal);
         Assert.DoesNotContain(CopilotInstructions.NoApprovalNote, tutor, StringComparison.Ordinal);
 
         var direct = CopilotInstructions.Compose(null, "WHAT YOU HAVE LEARNED\n- rule", new TurnOptions { AskBeforeDrawing = false });
@@ -63,12 +63,21 @@ public sealed class InstructionFeatureTests
     public void Reviewer_instructions_fit_and_name_only_read_tools()
     {
         Assert.True(CopilotInstructions.Reviewer.Length < 4_000, $"{CopilotInstructions.Reviewer.Length} characters");
-        foreach (var check in new[] { "Proportions", "Circulation", "Doors", "window", "Stair", "Toilet and kitchen", "dimensions complete", "Layers", "SUMMARY:", "[major]", "[minor]" })
+        foreach (var check in new[] { "Proportions", "Circulation", "Doors", "window", "Stair", "Toilet and kitchen", "dimensions complete", "Types and categories", "SUMMARY:", "[major]", "[minor]" })
         {
             Assert.Contains(check, CopilotInstructions.Reviewer, StringComparison.Ordinal);
         }
 
         Assert.DoesNotContain("run_commands", CopilotInstructions.Reviewer, StringComparison.Ordinal);
+        foreach (var tool in new[] { "get_model_info", "list_elements", "capture_view", "check_model" })
+        {
+            Assert.Contains(tool, CopilotInstructions.Reviewer, StringComparison.Ordinal);
+        }
+
+        foreach (var write in new[] { "create_elements", "modify_elements", "delete_elements" })
+        {
+            Assert.DoesNotContain(write, CopilotInstructions.Reviewer, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

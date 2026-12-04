@@ -358,7 +358,7 @@ internal sealed class FakeBackend : ICopilotBackend
 
     public bool IsBusy { get; private set; }
 
-    public RevitSessionInfo Revit { get; set; } = new(4242, "2027", "GF-plan-30x40.dwg");
+    public RevitSessionInfo Revit { get; set; } = new(4242, "2027", "GF-plan-30x40.rvt");
 
     public event EventHandler? StateChanged;
 

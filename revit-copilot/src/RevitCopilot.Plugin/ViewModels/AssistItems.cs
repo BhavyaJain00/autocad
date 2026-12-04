@@ -121,7 +121,7 @@ public sealed class ResumeCardItem : ChatItem
     /// <summary>"Resume previous job".</summary>
     public string Title => Info.CardTitle;
 
-    /// <summary>"G+1 house · House-G1.dwg".</summary>
+    /// <summary>"G+1 house · House-G1.rvt".</summary>
     public string Subtitle => string.Join(" · ", new[] { Info.PlanTitle, Info.DrawingTitle }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
     /// <summary>True when <see cref="Subtitle"/> is shown.</summary>
@@ -190,5 +190,5 @@ public sealed class ResumeCardItem : ChatItem
 
     /// <summary>The message Resume sends.</summary>
     public string ResumePrompt =>
-        "Resume the previous job that did not finish. Call get_resume_info first, check the drawing, then continue with what is left. " + Info.Summarize();
+        "Resume the previous job that did not finish. Call get_resume_info first, check the model, then continue with what is left. " + Info.Summarize();
 }

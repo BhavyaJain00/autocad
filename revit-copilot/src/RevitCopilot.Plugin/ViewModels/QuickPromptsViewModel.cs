@@ -97,25 +97,25 @@ public sealed class QuickPromptsViewModel : ObservableObject
     public IReadOnlyList<QuickPromptItem> BuiltIns { get; } =
     [
         new("builtin-plan-30x40", "30x40 G+1 standard plan",
-            "Draw a standard G+1 house for a 30' x 40' east-facing plot. Ground floor: car parking, living, kitchen, 1 bedroom, 1 toilet and the staircase. First floor: 2 bedrooms with attached toilets, a family lounge and a balcony. Show me the room schedule first and wait for \"Draw it\".",
+            "Build a standard G+1 house for a 30' x 40' east-facing plot in Revit. Ground floor: car parking, living, kitchen, 1 bedroom, 1 toilet and the staircase. First floor: 2 bedrooms with attached toilets, a family lounge and a balcony. Show me the room schedule first and wait for \"Build it\".",
             isBuiltIn: true),
         new("builtin-dimensions", "Add dimensions",
-            "Add dimensions to this plan: overall sizes, every room and the wall openings, on layer A-ANNO-DIMS with the ARCH-48 style.",
+            "Add dimensions to this floor plan: wall chains and overall sizes on two outer sides, and tag the rooms, doors and windows.",
             isBuiltIn: true),
         // Exactly this short text: the session recognises it and runs a second-opinion review by another AI.
         new("builtin-review", "Review this plan", ChatViewModel.ReviewPrompt, isBuiltIn: true),
-        new("builtin-learn-style", "Learn my style from this drawing", ChatViewModel.LearnStylePrompt, isBuiltIn: true),
-        new("builtin-plot-pdf", "Plot to PDF",
-            "Plot the sheets to one PDF with plot_to_pdf (create the sheets with create_sheets first if there are none).",
+        new("builtin-learn-style", "Learn my style from this model", ChatViewModel.LearnStylePrompt, isBuiltIn: true),
+        new("builtin-plot-pdf", "Export sheets to PDF",
+            "Export the sheets to one PDF with export_pdf (create the sheets with create_sheets first if there are none).",
             isBuiltIn: true),
         new("builtin-electrical-draft", "Electrical layout (draft)",
-            "Draw a first-draft electrical layout of this floor plan for my electrician: switchboards, lights, fans, sockets, AC and geyser points, DB, with the legend and the draft note.",
+            "Make a first-draft electrical layout of this floor for my electrician: switchboards, lights, fans, sockets, AC and geyser points, DB, with the legend and the draft note.",
             isBuiltIn: true),
         new("builtin-colour-elevation", "Colour elevation + PNG",
-            "Make a colour presentation version of this elevation (soft palette, sky, ground and shadows) and export it as a PNG I can share.",
+            "Make a colour presentation view of the front elevation (soft palette, shadows) and export it as a PNG I can share.",
             isBuiltIn: true),
         new("builtin-full-set", "Full drawing set from this plan",
-            "Make the full drawing set from this approved ground floor plan: plan it with plan_full_set, then draft the other floors, front, rear and side elevations, the section through the stair, the site plan, furniture layouts, the door/window schedule and the area statement stage by stage, then arrange_drawings and create_sheets (A3). Ask me before the PDF.",
+            "Make the full drawing set from this model: plan it with plan_drawing_set (site plan, floor plans, wall/door/window and furniture layouts, four elevations, the section through the stair, stair plan, schedules, area statement), build what is missing stage by stage, then create_drawing_set (or create_views and create_sheets). Ask me before export_pdf.",
             isBuiltIn: true),
     ];
 

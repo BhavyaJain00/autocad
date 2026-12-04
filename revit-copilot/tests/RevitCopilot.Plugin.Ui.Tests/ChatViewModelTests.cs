@@ -41,26 +41,28 @@ public sealed class ChatViewModelTests : IDisposable
         var backend = FakeBackend.Create();
         var vm = Create(backend);
         backend.Script.AddRange(PaneRenderTests.DraftingScript());
-        backend.Script.Add(new ToolCallFinished("c5", false, "Stopped after 2 of 5 commands.", "step 3 OFFSET: input 2 'L' rejected (Invalid selection)."));
-        backend.Script.Add(new TextDone("Plot and outer walls are drawn; the inner walls need another try."));
-        vm.ComposerText = "Draw it";
+        backend.Script.Add(new ToolCallFinished("c5", false, "Nothing was built.", "items[1]: the wall ends 2\" away from the outer wall's centreline."));
+        backend.Script.Add(new TextDone("The outer walls are built; the inner walls need another try."));
+        vm.ComposerText = "Build it";
         await vm.SendAsync();
 
         Assert.False(vm.IsBusy);
-        Assert.Equal(["Draw it"], backend.Sent);
+        Assert.Equal(["Build it"], backend.Sent);
         Assert.Collection(
             vm.Items,
-            item => Assert.Equal("Draw it", Assert.IsType<UserMessageItem>(item).Text),
-            item => Assert.StartsWith("Starting with the layers", Assert.IsType<AssistantMessageItem>(item).Text, StringComparison.Ordinal),
+            item => Assert.Equal("Build it", Assert.IsType<UserMessageItem>(item).Text),
+            item => Assert.StartsWith("Starting with the project setup", Assert.IsType<AssistantMessageItem>(item).Text, StringComparison.Ordinal),
             item => Assert.Equal(5, Assert.IsType<ActivityGroupItem>(item).Rows.Count),
-            item => Assert.Equal("Plot and outer walls are drawn; the inner walls need another try.", Assert.IsType<AssistantMessageItem>(item).Text),
+            item => Assert.Equal("The outer walls are built; the inner walls need another try.", Assert.IsType<AssistantMessageItem>(item).Text),
             item => Assert.True(Assert.IsType<TurnFooterItem>(item).IsCompleted));
         var rows = vm.Items.OfType<ActivityGroupItem>().Single().Rows;
-        Assert.Equal("Read the drawing info", rows[0].Title);
-        Assert.Equal("Plot and outer walls", rows[2].Title);
-        Assert.Equal("6 commands", rows[2].SubtitleText);
-        Assert.Equal("Looked at the drawing", rows[3].Title);
-        Assert.Equal("step 3 OFFSET: input 2 'L' rejected (Invalid selection).", rows[4].Error);
+        Assert.Equal("Read the model info", rows[0].Title);
+        Assert.Equal("Set up the project", rows[1].Title);
+        Assert.Equal("Created elements", rows[2].Title);
+        Assert.Equal("Outer walls (9\")", rows[2].SubtitleText);
+        Assert.Equal("Looked at the model", rows[3].Title);
+        Assert.Equal("Create elements", rows[4].Title);
+        Assert.Equal("items[1]: the wall ends 2\" away from the outer wall's centreline.", rows[4].Error);
         Assert.True(rows[4].IsFailed);
         Assert.Equal("5 actions · 1 failed", vm.Items.OfType<ActivityGroupItem>().Single().CountText);
         Assert.All(vm.Items.OfType<AssistantMessageItem>(), m => Assert.False(m.IsStreaming));
@@ -82,15 +84,15 @@ public sealed class ChatViewModelTests : IDisposable
         Assert.Matches(@"^\d+:\d\d$", vm.ActivityElapsed);
 
         // A tool call names what runs.
-        vm.Apply(new ToolCallStarted("c1", "run_commands", "title: Outer walls, steps: 4 items", "revit"), CurrentTurn(vm));
-        Assert.Equal("Typing Revit commands: Outer walls...", vm.ActivityText);
-        vm.Apply(new ToolCallFinished("c1", true, "Typed 4 commands."), CurrentTurn(vm));
+        vm.Apply(new ToolCallStarted("c1", "create_elements", "title: Outer walls, items: 1 item", "revit"), CurrentTurn(vm));
+        Assert.Equal("Building in Revit: Outer walls...", vm.ActivityText);
+        vm.Apply(new ToolCallFinished("c1", true, "Created 4 walls."), CurrentTurn(vm));
         Assert.Equal("Thinking...", vm.ActivityText);
 
         // Streaming text hides the line (the words are the progress); it comes back when the text pauses.
         vm.Apply(new TextDelta("The walls are "), CurrentTurn(vm));
         Assert.False(vm.ShowActivity);
-        vm.Apply(new TextDone("The walls are drawn."), CurrentTurn(vm));
+        vm.Apply(new TextDone("The walls are built."), CurrentTurn(vm));
         Assert.True(vm.ShowActivity);
         Assert.Equal("Thinking...", vm.ActivityText);
 
@@ -124,7 +126,7 @@ public sealed class ChatViewModelTests : IDisposable
         var look = group.Add("c1", "capture_view", string.Empty, "revit");
         var other = group.Add("c2", "some_tool", string.Empty, "x");
         Assert.Equal("Waiting for your answer", ActivityStatus.Label(true, look, false));
-        Assert.Equal("Looking at the drawing", ActivityStatus.Label(false, look, false));
+        Assert.Equal("Looking at the model", ActivityStatus.Label(false, look, false));
         Assert.Equal("Using Some tool", ActivityStatus.Label(false, other, false));
         Assert.Equal("Thinking", ActivityStatus.Label(false, null, false));
         Assert.Null(ActivityStatus.Label(false, null, true));
@@ -139,8 +141,8 @@ public sealed class ChatViewModelTests : IDisposable
         var backend = FakeBackend.Create();
         var vm = Create(backend);
         backend.HoldOpen = true;
-        backend.Script.Add(new ToolCallStarted("t1", "run_commands", "title: Outer walls, steps: 4 items", "revit"));
-        vm.ComposerText = "Draw the outer walls";
+        backend.Script.Add(new ToolCallStarted("t1", "create_elements", "title: Outer walls, items: 1 item", "revit"));
+        vm.ComposerText = "Build the outer walls";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.Items.OfType<ActivityGroupItem>().Any(), "tool row");
         var question = backend.Ui!.AskUserAsync(PaneRenderTests.BriefQuestions(), CancellationToken.None);
@@ -230,9 +232,9 @@ public sealed class ChatViewModelTests : IDisposable
         var vm = Create(backend, settings);
         var save = new ApprovalRequest
         {
-            ToolName = "run_commands:Save the drawing (QSAVE)",
-            ToolTitle = "Save the drawing (QSAVE)",
-            Summary = "QSAVE writes the drawing to disk.",
+            ToolName = "delete_elements:Delete 3 elements",
+            ToolTitle = "Delete 3 elements",
+            Summary = "Deletes 3 walls (1001, 1002, 1003) from the model.",
             Risk = ToolRisk.Destructive,
         };
 
@@ -268,14 +270,14 @@ public sealed class ChatViewModelTests : IDisposable
         var backend = FakeBackend.Create();
         var vm = Create(backend);
         backend.HoldOpen = true;
-        vm.ComposerText = "Draw it";
+        vm.ComposerText = "Build it";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.IsBusy, "busy");
         backend.Ui!.UpdatePlan(PaneRenderTests.Plan(PlanTaskStatus.Completed, PlanTaskStatus.InProgress, PlanTaskStatus.Pending, PlanTaskStatus.Pending, PlanTaskStatus.Failed));
         Assert.Equal("Task Progress (1/5)", vm.Plan.Header);
         Assert.Equal(0.2, vm.Plan.Fraction, 3);
-        Assert.Equal("Plot and outer walls (9\")", vm.Plan.CurrentTaskText);
-        Assert.Equal("Now: Plot and outer walls (9\")", vm.Plan.SubtitleText);
+        Assert.Equal("Outer walls (9\")", vm.Plan.CurrentTaskText);
+        Assert.Equal("Now: Outer walls (9\")", vm.Plan.SubtitleText);
         Assert.True(vm.IsPlanPinned);
 
         backend.Release();
@@ -302,16 +304,16 @@ public sealed class ChatViewModelTests : IDisposable
         Assert.Equal(ProviderId.Gemini, backend.SelectedProvider);
         Assert.True(vm.Providers[2].IsSelected);
         Assert.False(vm.Providers[0].IsSelected);
-        Assert.Equal("Ask Gemini to draw or check the drawing...", vm.ComposerPlaceholder);
+        Assert.Equal("Ask Gemini to build or check the model...", vm.ComposerPlaceholder);
 
         vm.SelectedModel = vm.Models[1];
         Assert.Equal("gemini-2.5-pro", backend.GetModel(ProviderId.Gemini));
-        Assert.Equal("Revit 2027 · GF-plan-30x40.dwg", vm.DocumentText);
+        Assert.Equal("Revit 2027 · GF-plan-30x40.rvt", vm.DocumentText);
 
         backend.Revit = backend.Revit with { DocumentTitle = null };
         backend.SelectedProvider = ProviderId.Claude;
         await Sta.Settle();
-        Assert.Equal("Revit 2027 · No drawing open", vm.DocumentText);
+        Assert.Equal("Revit 2027 · No model open", vm.DocumentText);
         Assert.Same(vm.Providers[0], vm.SelectedProvider);
         vm.Dispose();
     });
@@ -321,9 +323,9 @@ public sealed class ChatViewModelTests : IDisposable
     {
         var backend = FakeBackend.Create();
         var vm = Create(backend);
-        backend.Script.Add(new TextDone("The drawing is empty."));
-        vm.UseExampleCommand.Execute("What is in this drawing?");
-        Assert.Equal("What is in this drawing?", vm.ComposerText);
+        backend.Script.Add(new TextDone("The model is empty."));
+        vm.UseExampleCommand.Execute("What is in this model?");
+        Assert.Equal("What is in this model?", vm.ComposerText);
         await vm.SendAsync();
         Assert.True(vm.HasItems);
 
@@ -335,16 +337,16 @@ public sealed class ChatViewModelTests : IDisposable
     });
 
     [Fact]
-    public void Example_prompts_are_drafting_requests() => Sta.Run(() =>
+    public void Example_prompts_are_revit_requests() => Sta.Run(() =>
     {
         var vm = Create(FakeBackend.Create());
         Assert.Equal(
             [
                 PaneRenderTests.ExamplePlanPrompt,
-                "Draw the front elevation of this plan",
-                "Add dimensions to the plan",
-                "What is in this drawing?",
-                "Learn my style from this drawing",
+                "Make the four elevations of this model",
+                "Add dimensions and tags to the ground floor plan",
+                "What is in this model?",
+                "Learn my style from this model",
             ],
             vm.ExamplePrompts);
         vm.Dispose();
@@ -436,8 +438,8 @@ public sealed class ChatViewModelTests : IDisposable
     [Fact]
     public void Tool_names_and_numbers_are_humanized()
     {
-        Assert.Equal("Run commands", ToolNames.Humanize("run_commands"));
-        Assert.Equal("Get drawing info", ToolNames.Humanize("mcp__revit__get_drawing_info"));
+        Assert.Equal("Create elements", ToolNames.Humanize("create_elements"));
+        Assert.Equal("Get model info", ToolNames.Humanize("mcp__revit__get_model_info"));
         Assert.Equal("Bash", ToolNames.Humanize("Bash"));
         Assert.Equal("3.4k", ToolNames.FormatTokens(3400));
         Assert.Equal("950", ToolNames.FormatTokens(950));

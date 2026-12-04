@@ -47,13 +47,13 @@ public sealed class LearningPanelTests : IDisposable
     [InlineData(KnowledgeTools.SaveRecipe, "Saving a recipe", "Saved a recipe")]
     [InlineData(KnowledgeTools.SaveLesson, "Saving a lesson", "Saved a lesson")]
     [InlineData(KnowledgeTools.Forget, "Forgetting an item", "Forgot an item")]
-    [InlineData(KnowledgeTools.LearnStyleFromDrawing, "Learning your style from this drawing", "Learned your style from this drawing")]
+    [InlineData(KnowledgeTools.LearnStyleFromModel, "Learning your style from this model", "Learned your style from this model")]
     public void Learning_tools_have_readable_titles(string tool, string running, string done)
     {
         Assert.Equal(running, ToolActivityText.Title(tool, ActivityState.Running));
         Assert.Equal(done, ToolActivityText.Title(tool, ActivityState.Succeeded));
         Assert.True(ToolActivityText.IsLearning(tool));
-        Assert.False(ToolActivityText.IsLearning("get_drawing_info"));
+        Assert.False(ToolActivityText.IsLearning("get_model_info"));
     }
 
     [Theory]
@@ -66,24 +66,24 @@ public sealed class LearningPanelTests : IDisposable
         var vm = pane.ViewModel;
         backend.HoldOpen = true;
         backend.Script.AddRange(LearningScript());
-        vm.ComposerText = "Remember: my outer walls are always 9\" and partitions 4 1/2\". Then learn my style from this drawing.";
+        vm.ComposerText = "Remember: my outer walls are always 9\" and partitions 4 1/2\". Then learn my style from this model.";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.Items.OfType<ActivityGroupItem>().Any(g => g.Rows.Count == 4), "learning rows");
 
-        // learn_style_from_drawing runs in the plug-in: its full result message replaces the CLI's short summary.
-        vm.OnToolCallStarting(KnowledgeTools.LearnStyleFromDrawing, null);
-        vm.OnToolCallFinished(KnowledgeTools.LearnStyleFromDrawing, null, new ToolResult
+        // learn_style_from_model runs in the add-in: its full result message replaces the CLI's short summary.
+        vm.OnToolCallStarting(KnowledgeTools.LearnStyleFromModel, null);
+        vm.OnToolCallFinished(KnowledgeTools.LearnStyleFromModel, null, new ToolResult
         {
             Success = true,
-            Message = "Learned the style of GF-plan-30x40.dwg: walls 9\" (A-WALL, color 7), text 4 1/2\" Arial, dimensions ARCH 1:48.",
+            Message = "Learned the style of GF-plan-30x40.rvt: walls Brick - 9\" and Brick - 4 1/2\", doors MD / D / D1, text 3/32\" Arial, plans at 1/4\"=1'-0\".",
         });
         await Sta.Settle();
 
         var rows = vm.Items.OfType<ActivityGroupItem>().Single().Rows;
-        Assert.Equal(["Checked what I've learned", "Remembered your rule", "Saved a recipe", "Learned your style from this drawing"], rows.Select(r => r.Title));
+        Assert.Equal(["Checked what I've learned", "Remembered your rule", "Saved a recipe", "Learned your style from this model"], rows.Select(r => r.Title));
         Assert.All(rows, r => Assert.True(r.ShowResultLine));
         Assert.Equal("Remembered: outer walls 9\", partitions 4 1/2\".", rows[1].ResultSummary);
-        Assert.StartsWith("Learned the style of GF-plan-30x40.dwg", rows[3].ResultSummary, StringComparison.Ordinal);
+        Assert.StartsWith("Learned the style of GF-plan-30x40.rvt", rows[3].ResultSummary, StringComparison.Ordinal);
         Save(pane, "14-learning-rows", theme);
 
         backend.Release();
@@ -95,10 +95,10 @@ public sealed class LearningPanelTests : IDisposable
     public void Learn_my_style_sends_the_prompt_and_the_folder_opens_only_when_clicked() => Sta.Run(async () =>
     {
         var backend = FakeBackend.Create();
-        backend.Revit = new RevitSessionInfo(4242, "2027", "Drawing2.dwg") { Product = "Revit 2027" };
+        backend.Revit = new RevitSessionInfo(4242, "2027", "House2.rvt") { Product = "Revit 2027" };
         var (pane, opened) = await CreatePaneAsync(backend, PanelTheme.Light);
         var vm = pane.ViewModel;
-        Assert.Equal("Revit 2027 · Drawing2.dwg", vm.DocumentText);
+        Assert.Equal("Revit 2027 · House2.rvt", vm.DocumentText);
         Assert.Contains(ChatViewModel.LearnStylePrompt, vm.ExamplePrompts);
 
         Assert.True(vm.HasKnowledgeDirectory);
@@ -111,7 +111,7 @@ public sealed class LearningPanelTests : IDisposable
         vm.IsSettingsOpen = true;
         vm.LearnStyleCommand.Execute(null);
         await Sta.WaitUntil(() => !vm.IsBusy && backend.Sent.Count == 1, "sent");
-        Assert.Equal(["Learn my style from this drawing"], backend.Sent);
+        Assert.Equal(["Learn my style from this model"], backend.Sent);
         Assert.False(vm.IsSettingsOpen);
         vm.Dispose();
     });
@@ -122,7 +122,7 @@ public sealed class LearningPanelTests : IDisposable
         var backend = FakeBackend.Create();
         backend.Revit = new RevitSessionInfo(4242, "2027", null);
         var (pane, _) = await CreatePaneAsync(backend, PanelTheme.Light);
-        Assert.Equal("Revit 2027 · No drawing open", pane.ViewModel.DocumentText);
+        Assert.Equal("Revit 2027 · No model open", pane.ViewModel.DocumentText);
         pane.ViewModel.Dispose();
     });
 
@@ -140,14 +140,14 @@ public sealed class LearningPanelTests : IDisposable
     [
         new SessionStarted("session-learn"),
         new ToolCallStarted("k1", KnowledgeTools.RecallKnowledge, "topic: walls", "revit"),
-        new ToolCallFinished("k1", true, "2 rules, 1 recipe (G+1 staircase), your style: A-WALL layers, ARCH dimensions."),
+        new ToolCallFinished("k1", true, "2 rules, 1 recipe (G+1 staircase), your style: Brick - 9\" walls, feet-inch dimensions."),
         new ToolCallStarted("k2", KnowledgeTools.RememberRule, "rule: Outer walls 9\", partitions 4 1/2\"", "revit"),
         new ToolCallFinished("k2", true, "Remembered: outer walls 9\", partitions 4 1/2\"."),
-        new ToolCallStarted("k3", KnowledgeTools.SaveRecipe, "name: Dog-legged staircase, steps: 6 items", "revit"),
-        new ToolCallFinished("k3", true, "Saved the recipe \"Dog-legged staircase\" (6 steps)."),
-        new ToolCallStarted("k4", KnowledgeTools.LearnStyleFromDrawing, "", "revit"),
-        new ToolCallFinished("k4", true, "Learned the drawing style."),
-        new TextDone("I'll use 9\" outer walls and 4 1/2\" partitions from now on, and your layer and dimension style."),
+        new ToolCallStarted("k3", KnowledgeTools.SaveRecipe, "name: Dog-legged staircase, steps: 2 items", "revit"),
+        new ToolCallFinished("k3", true, "Saved the recipe \"Dog-legged staircase\" (2 steps)."),
+        new ToolCallStarted("k4", KnowledgeTools.LearnStyleFromModel, "", "revit"),
+        new ToolCallFinished("k4", true, "Learned the model style."),
+        new TextDone("I'll use 9\" outer walls and 4 1/2\" partitions from now on, and your types and dimension style."),
     ];
 
     private async Task<(CopilotPane Pane, List<string> Opened)> CreatePaneAsync(FakeBackend backend, PanelTheme theme)

@@ -98,7 +98,7 @@ public sealed class QuickAskTests : IDisposable
         var options = new QuickAskOptions(new QuickAskSettingsStore(path));
         Assert.True(options.ShowButton);
         Assert.Equal("Ctrl+Shift+Space", options.ShortcutText);
-        Assert.Equal("Ctrl+Shift+Space, or type AI on the command line", options.ShortcutHint);
+        Assert.Equal("Ctrl+Shift+Space, or the Quick Ask button on the AI Copilot tab", options.ShortcutHint);
 
         options.ShowButton = false;
         options.ShortcutText = "Ctrl+Alt+Q";
@@ -164,8 +164,8 @@ public sealed class QuickAskTests : IDisposable
     public void Status_lines_prefer_the_plan_task_then_the_activity()
     {
         Assert.Equal("Draw kitchen walls...", QuickAskText.Working("kitchen 10'x20'", "Draw kitchen walls", "Thinking..."));
-        Assert.Equal("Drawing: Kitchen walls...", QuickAskText.Working("kitchen 10'x20'", null, "Typing Revit commands: Kitchen walls..."));
-        Assert.Equal("Looking at the drawing...", QuickAskText.Working("kitchen 10'x20'", " ", "Looking at the drawing..."));
+        Assert.Equal("Building: Kitchen walls...", QuickAskText.Working("kitchen 10'x20'", null, "Building in Revit: Kitchen walls"));
+        Assert.Equal("Looking at the model...", QuickAskText.Working("kitchen 10'x20'", " ", "Looking at the model"));
         Assert.Equal("Working on kitchen 10'x20'...", QuickAskText.Working("kitchen 10'x20'", null, "Thinking..."));
         Assert.Equal("Working on kitchen 10'x20'...", QuickAskText.Working("kitchen 10'x20'", null, null));
         Assert.Equal("Done - kitchen 10'x20'", QuickAskText.Done("kitchen 10'x20'"));
@@ -308,13 +308,13 @@ public sealed class QuickAskTests : IDisposable
         var (backend, claude) = CreateBackend();
         claude.Before = _ =>
         [
-            new ToolCallStarted("c1", "run_commands", "Kitchen walls", "revit"),
+            new ToolCallStarted("c1", "create_elements", "title: Kitchen walls", "revit"),
             new ToolCallFinished("c1", true, "ok"),
             new ToolCallStarted("c2", "capture_view", "", "revit"),
             new ToolCallFinished("c2", true, "ok"),
-            new ToolCallStarted("c3", "run_commands", "Kitchen door", "revit"),
+            new ToolCallStarted("c3", "create_elements", "title: Kitchen door", "revit"),
             new ToolCallFinished("c3", true, "ok"),
-            new ToolCallStarted("c4", "run_commands", "Kitchen text", "revit"),
+            new ToolCallStarted("c4", "create_elements", "title: Kitchen text", "revit"),
             new ToolCallFinished("c4", false, "failed", "Revit rejected it"),
         ];
         claude.Hold = false;
@@ -564,7 +564,7 @@ public sealed class QuickAskTests : IDisposable
 
             // Done with Undo.
             claude.Before = null;
-            tab.Apply(new ToolCallStarted("r1", "run_commands", "Kitchen walls", "revit"), tab.CurrentTurn!);
+            tab.Apply(new ToolCallStarted("r1", "create_elements", "title: Kitchen walls", "revit"), tab.CurrentTurn!);
             tab.Apply(new ToolCallFinished("r1", true, "ok"), tab.CurrentTurn!);
             claude.Release(claude.Requests.Single().Prompt);
             await Sta.WaitUntil(() => controller.Status.State == QuickAskState.Done, "done");

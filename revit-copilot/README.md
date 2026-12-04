@@ -37,7 +37,7 @@ user guide, Troubleshooting).
 | What | State |
 |---|---|
 | Build | Core, MCP bridge, add-in and the three test projects compile against the Revit 2027 assemblies in `C:\Program Files\Autodesk\Revit 2027\`. |
-| Tests (no Revit, no windows) | `tests\RevitCopilot.Core.Tests` (instructions, plan validation, learning, recovery, CLI runners, pipe), `tests\RevitCopilot.McpBridge.Tests` (the built `RevitCopilotMcp.exe` driven by the official MCP client against a stand-in Revit), `tests\RevitCopilot.Plugin.Ui.Tests` (panel rendered off-screen). |
+| Tests (no Revit, no windows) | `tests\RevitCopilot.Core.Tests` (instructions, plan validation, learning, recovery, CLI runners, pipe), `tests\RevitCopilot.McpBridge.Tests` (the built `RevitCopilotMcp.exe` driven by the official MCP client against a stand-in Revit), `tests\RevitCopilot.Plugin.Ui.Tests` (panel rendered off-screen; tool schemas and labels of the registered tools; the built-in recipes checked against those schemas). |
 | Inside Revit | **Not run yet.** Everything that runs inside Revit (start-up, ribbon, dockable pane, dispatcher, every tool body, Quick Ask, recorder) is compile-verified only. The first session in Revit is the real test. |
 
 ## Repository layout
@@ -79,9 +79,9 @@ one undo step, no approval; Destructive = the panel asks the user first.
 | `plan_drawing_set` / `create_drawing_set` | Read / Write | proposes the architect's drawing set from the model; creates the missing views and sheets |
 | `export_pdf` | Destructive | sheets/views to one PDF in `Documents\RevitCopilot Exports` (never overwrites) |
 | `validate_plan` / `check_model` | Read | a plan in numbers (rooms, walls, openings, stair) checked against Indian residential sizes; the model checked against the accepted plan |
-| `setup_project` | Write | feet-inch units, levels from floor height, 9" and 4-1/2" wall types, door/window/floor types, project info |
+| `setup_project` | Write | feet-inch units, levels from floor height, 9" and 4-1/2" wall types, floor type, door/window types (skipped when no door/window family is loaded), project info |
 | `learn_style_from_model` | Write | the model's habits (types, sizes, level heights, view templates) -> knowledge `style.md` |
-| `load_family` | Write | loads an .rfa from the Revit library |
+| `load_family` | Write | loads an .rfa by name from the Revit content library, or from a path; the local library is often nearly empty, so the instructions use the model's loaded types first (`list_types`) and ask the user to load missing families (Insert > Load Autodesk Family / Load Family) |
 | `place_services_legend` | Write | electrical / plumbing first-draft legend + "DRAFT - TO BE CHECKED BY A QUALIFIED ... ENGINEER" note |
 | `set_presentation_style` / `export_view_png` | Write | colour presentation views (visual style, shadows, colours); PNG of a view to `Documents\RevitCopilot Exports` |
 

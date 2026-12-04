@@ -14,7 +14,7 @@ public enum QuickAskDelivery
 }
 
 /// <summary>
-/// Quick Ask (the floating AI box in the drawing area, Plugin/QuickAsk) sends through the tab bound to the active drawing
+/// Quick Ask (the floating AI box over the view, Plugin/QuickAsk) sends through the tab bound to the active model
 /// like a normal message, without touching what the user is typing in the tab's own message box.
 /// </summary>
 public sealed partial class ChatViewModel

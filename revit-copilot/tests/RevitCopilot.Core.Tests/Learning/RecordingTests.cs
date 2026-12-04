@@ -350,21 +350,21 @@ public sealed class RecordingMarkdownTests
 
         var markdown = RecordingMarkdown.Write(recording);
         Assert.StartsWith("# Recording 2026-11-19 14:12 - House-GF.dwg", markdown, StringComparison.Ordinal);
-        Assert.Contains("The copilot's own commands are not", markdown, StringComparison.Ordinal);
-        Assert.Contains("- Drawing House-GF.dwg: architectural (LUNITS 4", markdown, StringComparison.Ordinal);
-        Assert.Contains("- 4 actions (3 commands, 1 layer changes); objects: 1 created, 0 modified, 0 erased", markdown, StringComparison.Ordinal);
+        Assert.Contains("The copilot's own changes are not included.", markdown, StringComparison.Ordinal);
+        Assert.Contains("- Model House-GF.dwg: architectural (LUNITS 4", markdown, StringComparison.Ordinal);
+        Assert.Contains("- 4 actions (3 commands, 1 level changes); elements: 1 created, 0 modified, 0 deleted", markdown, StringComparison.Ordinal);
         Assert.Contains("- Commands used: ARC, OFFSET, PLINE", markdown, StringComparison.Ordinal);
         Assert.Contains("- View changes (not listed): ZOOM x1", markdown, StringComparison.Ordinal);
         Assert.Contains("## Step 1 - On A-WALL: PLINE, OFFSET (14:12)", markdown, StringComparison.Ordinal);
-        Assert.Contains("1. **PLINE** on layer A-WALL (14:12:00)", markdown, StringComparison.Ordinal);
+        Assert.Contains("1. **PLINE** on level A-WALL (14:12:00)", markdown, StringComparison.Ordinal);
         Assert.Contains("   - `Specify start point:` `0,0`", markdown, StringComparison.Ordinal);
         Assert.Contains("   - Created LWPOLYLINE on A-WALL: closed, 4 vertices, length 1680 (140'-0\")", markdown, StringComparison.Ordinal);
-        Assert.Contains("2. **OFFSET** on layer A-WALL (14:12:20, cancelled)", markdown, StringComparison.Ordinal);
+        Assert.Contains("2. **OFFSET** on level A-WALL (14:12:20, cancelled)", markdown, StringComparison.Ordinal);
         Assert.Contains("`Specify offset distance or [Through/Erase/Layer] <Through>:` `9` = 0'-9\"", markdown, StringComparison.Ordinal);
         Assert.Contains("`Select object to offset or [Exit/Undo] <Exit>:` (picked on screen or Enter)", markdown, StringComparison.Ordinal);
         Assert.Contains("## Step 2 - On A-DOOR: ARC", markdown, StringComparison.Ordinal);
-        Assert.Contains("- Current layer set to **A-DOOR**", markdown, StringComparison.Ordinal);
-        Assert.Contains("**ARC** on layer A-DOOR (14:12:20, still running when the recording stopped)", markdown, StringComparison.Ordinal);
+        Assert.Contains("- Active level set to **A-DOOR**", markdown, StringComparison.Ordinal);
+        Assert.Contains("**ARC** on level A-DOOR (14:12:20, still running when the recording stopped)", markdown, StringComparison.Ordinal);
         Assert.Equal(CommandOutcome.Running, arc!.Outcome);
     }
 

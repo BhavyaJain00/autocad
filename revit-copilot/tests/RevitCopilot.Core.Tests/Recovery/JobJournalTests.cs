@@ -49,7 +49,7 @@ public sealed class JobJournalTests
         var summary = info.Summarize();
         Assert.Contains("Revit closed", summary, StringComparison.Ordinal);
         Assert.Contains("Remaining: Inner walls (in progress), Doors.", summary, StringComparison.Ordinal);
-        Assert.Contains("'Inner walls' was interrupted after 2 of 4 steps; not typed: steps 3 LINE, 4 OFFSET.", summary, StringComparison.Ordinal);
+        Assert.Contains("'Inner walls' was interrupted after 2 of 4 steps; not done: steps 3 LINE, 4 OFFSET.", summary, StringComparison.Ordinal);
         Assert.Contains("restore_checkpoint 'before: Inner walls'", info.Advice(), StringComparison.Ordinal);
         Assert.Equal("autocad_stopped", info.ToJson()["reason"]!.GetValue<string>());
         Assert.Equal(2, info.ToJson()["interruptedCall"]!["remainingSteps"]!.AsArray().Count);

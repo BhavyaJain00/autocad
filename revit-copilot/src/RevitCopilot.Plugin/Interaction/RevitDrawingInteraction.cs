@@ -54,6 +54,7 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
     private string? _selectionDrawingId;
     private PickInProgress? _activePick;
     private volatile string? _cancelReason;
+    private IntPtr _pickWindow;
     private int _picking;
     private bool _disposed;
 
@@ -235,6 +236,15 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
             EnsureWorkPlane(app, document, view);
             var points = new List<PickedPoint>();
             _cancelReason = null;
+
+            // Read here, on the main thread: the time limit presses Esc from a pool thread.
+            _pickWindow = _revit.MainWindowHandle;
+            if (_pickWindow == IntPtr.Zero)
+            {
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                _pickWindow = process.MainWindowHandle;
+            }
+
             SetActivePick(new PickInProgress(request.Prompt, request.Source, request.MaxPoints, 0));
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(request.Timeout);
@@ -377,9 +387,9 @@ public sealed class RevitDrawingInteraction : IDrawingInteraction, IDisposable
         _cancelReason ??= reason;
         try
         {
-            EscapeKey.Send(_revit.MainWindowHandle);
+            EscapeKey.Send(_pickWindow);
         }
-        catch (Exception ex) when (ex is ExternalException or EntryPointNotFoundException or DllNotFoundException)
+        catch (Exception ex) when (ex is ExternalException or EntryPointNotFoundException or DllNotFoundException or InvalidOperationException)
         {
             CopilotLog.Warn("Could not press Esc to end the pick", ex);
         }

@@ -2,7 +2,6 @@ using System.IO;
 using RevitCopilot.Core.Interaction;
 using RevitCopilot.Core.Tools;
 using RevitCopilot.Plugin.Revit;
-using RevitCopilot.Plugin.Palette;
 using RevitCopilot.Plugin.Tools;
 
 namespace RevitCopilot.Plugin.Ui.Tests;
@@ -15,11 +14,11 @@ public sealed class ToolRegistryTests
         (_, _, _) => Task.FromResult(ToolResult.Ok()));
 
     [Fact]
-    public void Default_registry_has_valid_unique_tools_including_get_drawing_info()
+    public void Default_registry_has_valid_unique_tools_including_get_model_info()
     {
         var registry = ToolRegistry.CreateDefault();
 
-        Assert.True(registry.TryGet("get_drawing_info", out var info));
+        Assert.True(registry.TryGet("get_model_info", out var info));
         Assert.Equal(ToolRisk.Read, info.Definition.Risk);
         Assert.All(registry.Definitions, d => Assert.Empty(d.Lint()));
         Assert.Equal(registry.Count, registry.Definitions.Select(d => d.Name).Distinct(StringComparer.Ordinal).Count());
@@ -87,48 +86,6 @@ public sealed class BridgeLocatorTests
         finally
         {
             Environment.SetEnvironmentVariable(BridgeLocator.OverrideEnvironmentVariable, previous);
-        }
-    }
-}
-
-public sealed class PaletteStateStoreTests : IDisposable
-{
-    private readonly string _directory = Path.Combine(Path.GetTempPath(), "RevitCopilotTests", Guid.NewGuid().ToString("N"));
-
-    [Fact]
-    public void First_start_uses_defaults_then_the_saved_state_comes_back()
-    {
-        var store = new PaletteStateStore(Path.Combine(_directory, "palette.json"));
-        Assert.True(store.IsFirstRun);
-        var initial = store.Load();
-        Assert.True(initial.Visible);
-        Assert.Equal(PaletteHost.DefaultWidth, initial.Width);
-
-        store.Save(initial with { Visible = false, Width = 512, Height = 640 });
-
-        Assert.False(store.IsFirstRun);
-        Assert.Equal(new PaletteState { Visible = false, Width = 512, Height = 640 }, store.Load());
-    }
-
-    [Fact]
-    public void A_broken_state_file_falls_back_to_defaults()
-    {
-        Directory.CreateDirectory(_directory);
-        var path = Path.Combine(_directory, "palette.json");
-        File.WriteAllText(path, "{ not json");
-
-        Assert.Equal(new PaletteState(), new PaletteStateStore(path).Load());
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(_directory, recursive: true);
-        }
-        catch (DirectoryNotFoundException)
-        {
-            // Nothing was written.
         }
     }
 }

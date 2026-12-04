@@ -484,6 +484,7 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
         private readonly Func<UIApplication, T> _body;
         private readonly TaskCompletionSource<T> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly CancellationToken _cancellationToken;
+        private readonly ExecutionContext? _context;
         private CancellationTokenRegistration _registration;
         private Timer? _timer;
 
@@ -491,6 +492,10 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
         {
             _body = body;
             _cancellationToken = cancellationToken;
+
+            // The body runs later on Revit's main thread (external event), which does not carry the caller's async-local
+            // state: capture it so ExpectedDrawingId, the chat's session id (recovery journal) etc. are seen in the body.
+            _context = ExecutionContext.Capture();
         }
 
         public Task<T> Task => _completion.Task;
@@ -528,12 +533,20 @@ public sealed class RevitDispatcher : IExternalEventHandler, IDisposable
             Cleanup();
             try
             {
-                _completion.TrySetResult(_body(app));
+                _completion.TrySetResult(_context is null ? _body(app) : RunInCallerContext(app));
             }
             catch (Exception ex)
             {
                 _completion.TrySetException(ex);
             }
+        }
+
+        private T RunInCallerContext(UIApplication app)
+        {
+            // ExecutionContext.Run restores Revit's own context afterwards and lets the body's exception through.
+            var result = default(T)!;
+            ExecutionContext.Run(_context!, _ => result = _body(app), null);
+            return result;
         }
 
         public override bool TryFail(Exception error)

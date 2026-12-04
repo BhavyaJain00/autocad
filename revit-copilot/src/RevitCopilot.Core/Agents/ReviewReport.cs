@@ -84,7 +84,7 @@ public sealed partial record ReviewReport
             }
 
             var builder = new StringBuilder("Fix these findings of the second-opinion review (by ").Append(ReviewerName)
-                .Append(") in the drawing. Check each against the drawing first; skip any that are wrong and say why. Group the fixes into a few run_commands stages, update_plan, check with capture_view, and do not ask before fixing:");
+                .Append(") in the model. Check each against the model first; skip any that are wrong and say why. Group the fixes into a few build calls (create_elements, modify_elements, set_parameters ...), update_plan, check with capture_view and check_model, and do not ask before fixing:");
             var number = 1;
             foreach (var finding in Findings)
             {

@@ -3,14 +3,14 @@ using RevitCopilot.Plugin.Palette;
 namespace RevitCopilot.Plugin.ViewModels;
 
 /// <summary>
-/// The panel's drawing-area controls, shared by every chat tab: the Focus button in the header (more room for the
-/// drawing: ribbon minimised, ViewCube and navigation bar hidden) and the settings "Use focus mode when the AI Copilot
-/// opens" and "Follow the AI's drawing" (panel.json). UI thread only.
+/// The panel's view-area controls, shared by every chat tab: the Focus button in the header (more room for the view:
+/// ribbon minimised) and the settings "Use focus mode when the AI Copilot opens" and "Follow the AI's work"
+/// (panel.json). UI thread only.
 /// </summary>
 public sealed class FocusLayoutViewModel : ObservableObject, IDisposable
 {
     /// <summary>Tool tip of the Focus button.</summary>
-    public const string FocusToolTipText = "Focus mode: more room for the drawing";
+    public const string FocusToolTipText = "Focus mode: more room for the model view";
 
     private readonly IFocusLayoutHost? _host;
     private readonly PanelSettingsStore _store;
@@ -43,8 +43,8 @@ public sealed class FocusLayoutViewModel : ObservableObject, IDisposable
 
     /// <summary>Tool tip of the Focus button: what it does and its state.</summary>
     public string FocusToolTip => IsFocusMode
-        ? FocusToolTipText + " (on). Click to bring back the full ribbon, the ViewCube and the navigation bar."
-        : FocusToolTipText + ". Minimises the ribbon and hides the ViewCube and navigation bar; the command line stays.";
+        ? FocusToolTipText + " (on). Click to bring back the full ribbon."
+        : FocusToolTipText + ". Minimises the ribbon to its tab names; Properties and the Project Browser stay.";
 
     /// <summary>Switches focus mode on or off.</summary>
     public RelayCommand ToggleFocusCommand { get; }

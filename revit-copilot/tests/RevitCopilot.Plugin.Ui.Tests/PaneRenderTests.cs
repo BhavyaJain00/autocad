@@ -62,7 +62,7 @@ public sealed class PaneRenderTests : IDisposable
     {
         var pane = await CreatePaneAsync(FakeBackend.Create(), theme);
         Assert.True(pane.ViewModel.ShowWelcome);
-        Assert.Contains("Draw the front elevation of this plan", pane.ViewModel.ExamplePrompts);
+        Assert.Contains("Make the four elevations of this model", pane.ViewModel.ExamplePrompts);
         Assert.True(pane.ViewModel.HasModelChoice);
         Assert.True(pane.ViewModel.IsWatchPace);
         Save(pane, "02-welcome", theme);
@@ -92,10 +92,11 @@ public sealed class PaneRenderTests : IDisposable
         Assert.True(vm.IsPlanPinned);
         Assert.Equal("Task Progress (2/7)", vm.Plan.Header);
         var rows = vm.Items.OfType<ActivityGroupItem>().Single().Rows;
-        Assert.Equal(["Read the drawing info", "Layers", "Plot and outer walls", "Looked at the drawing", "Inner walls (4 1/2\")"], rows.Select(r => r.Title));
+        Assert.Equal(["Read the model info", "Set up the project", "Created 4 walls", "Looked at the model", "Creating walls"], rows.Select(r => r.Title));
         Assert.Equal([ActivityState.Succeeded, ActivityState.Succeeded, ActivityState.Succeeded, ActivityState.Succeeded, ActivityState.Running], rows.Select(r => r.State));
         Assert.True(rows[3].HasPicture);
-        Assert.Equal("4 created · 1 erased", rows[2].OutcomeText);
+        Assert.Equal("Outer walls (9\")", rows[2].SubtitleText);
+        Assert.Equal("4 created · 1 changed", rows[2].OutcomeText);
         Save(pane, name, theme, width);
         if (width == Width)
         {
@@ -111,7 +112,7 @@ public sealed class PaneRenderTests : IDisposable
     [Theory]
     [InlineData(PanelTheme.Light)]
     [InlineData(PanelTheme.Dark)]
-    public void Room_list_and_draw_it_question(PanelTheme theme) => Sta.Run(async () =>
+    public void Room_list_and_build_it_question(PanelTheme theme) => Sta.Run(async () =>
     {
         var backend = FakeBackend.Create();
         var pane = await CreatePaneAsync(backend, theme);
@@ -121,7 +122,7 @@ public sealed class PaneRenderTests : IDisposable
         vm.ComposerText = ExamplePlanPrompt;
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.Items.OfType<AssistantMessageItem>().Any(), "room list");
-        var answer = backend.Ui!.AskUserAsync(DrawItQuestion(), CancellationToken.None);
+        var answer = backend.Ui!.AskUserAsync(BuildItQuestion(), CancellationToken.None);
         await Sta.Settle();
 
         var card = vm.Items.OfType<QuestionCardItem>().Single();
@@ -131,7 +132,7 @@ public sealed class PaneRenderTests : IDisposable
 
         card.Questions[0].Options[0].SelectCommand.Execute(null);
         var response = await answer;
-        Assert.Equal(["Draw it"], response.Answers[0].Selected);
+        Assert.Equal(["Build it"], response.Answers[0].Selected);
         backend.Release();
         await send;
         vm.Dispose();
@@ -172,24 +173,24 @@ public sealed class PaneRenderTests : IDisposable
     [Theory]
     [InlineData(PanelTheme.Light)]
     [InlineData(PanelTheme.Dark)]
-    public void Approval_card_for_saving_the_drawing(PanelTheme theme) => Sta.Run(async () =>
+    public void Approval_card_for_deleting_elements(PanelTheme theme) => Sta.Run(async () =>
     {
         var backend = FakeBackend.Create();
         var pane = await CreatePaneAsync(backend, theme);
         var vm = pane.ViewModel;
         backend.HoldOpen = true;
-        backend.Script.Add(new TextDone("The ground floor plan is complete. I'll save the drawing now."));
-        backend.Script.Add(new ToolCallStarted("s1", "run_commands", "title: Save, steps: 1 item", "revit"));
-        vm.ComposerText = "Save the drawing";
+        backend.Script.Add(new TextDone("The old partition between the kitchen and the dining room goes. I'll delete it now."));
+        backend.Script.Add(new ToolCallStarted("s1", "delete_elements", "ids: 2 items", "revit"));
+        vm.ComposerText = "Remove the kitchen partition";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.Items.OfType<ActivityGroupItem>().Any(), "row");
 
         var approval = backend.Ui!.RequestApprovalAsync(
             new ApprovalRequest
             {
-                ToolName = "run_commands:Save the drawing (QSAVE)",
-                ToolTitle = "Save the drawing (QSAVE)",
-                Summary = "QSAVE writes the drawing to C:\\Projects\\Sharma House\\GF-plan-30x40.dwg.",
+                ToolName = "delete_elements",
+                ToolTitle = "Delete 2 elements",
+                Summary = "Deletes the wall 312456 (Brick - 4 1/2\", 10' long) and the door 312470 hosted in it.",
                 Risk = ToolRisk.Destructive,
             },
             CancellationToken.None);
@@ -215,7 +216,7 @@ public sealed class PaneRenderTests : IDisposable
         var pane = await CreatePaneAsync(backend, PanelTheme.Light);
         var vm = pane.ViewModel;
         backend.Script.Add(new TurnFailed("Claude Code is not signed in on this PC.", AgentFailureKind.NotSignedIn));
-        vm.ComposerText = "What is in this drawing?";
+        vm.ComposerText = "What is in this model?";
         await vm.SendAsync();
         await Sta.Settle();
 
@@ -240,16 +241,16 @@ public sealed class PaneRenderTests : IDisposable
         backend.HoldOpen = true;
         backend.Script.AddRange(
         [
-            new ToolCallStarted("a", "get_drawing_info", "", "revit"),
-            new ToolCallFinished("a", true, "Architectural units (feet-inches), 214 objects on 9 layers"),
-            new ToolCallStarted("b", "list_layers", "", "revit"),
-            new ToolCallFinished("b", true, "9 layers"),
+            new ToolCallStarted("a", "get_model_info", "", "revit"),
+            new ToolCallFinished("a", true, "Feet and inches, 4 levels, 214 elements"),
+            new ToolCallStarted("b", "list_views", "", "revit"),
+            new ToolCallFinished("b", true, "12 views, 3 sheets"),
             new ToolCallStarted("c", "capture_view", "", "revit"),
-            new ToolCallFinished("c", true, "View 46' x 32' around the plan"),
+            new ToolCallFinished("c", true, "GROUND FLOOR, 46' x 32' around the plan"),
             new TextDone(SummaryMarkdown),
             new Usage("claude-opus", 18_400, 1_300),
         ]);
-        vm.ComposerText = "What is in this drawing?";
+        vm.ComposerText = "What is in this model?";
         var send = vm.SendAsync();
         await Sta.WaitUntil(() => vm.Items.OfType<AssistantMessageItem>().Any(), "summary");
         backend.Ui!.UpdatePlan(Plan(PlanTaskStatus.Completed, PlanTaskStatus.Completed, PlanTaskStatus.Completed, PlanTaskStatus.Completed, PlanTaskStatus.Completed, PlanTaskStatus.Completed, PlanTaskStatus.Skipped));
@@ -325,87 +326,69 @@ public sealed class PaneRenderTests : IDisposable
         return Task.CompletedTask;
     });
 
-    internal const string ExamplePlanPrompt = "Draw the ground floor plan for a 30' x 40' east-facing plot: car parking, living, kitchen, 2 bedrooms, 1 toilet, staircase";
+    internal const string ExamplePlanPrompt = "Build the ground floor for a 30' x 40' east-facing plot: car parking, living, kitchen, 2 bedrooms, 1 toilet, staircase";
 
     internal static IEnumerable<AgentEvent> DraftingScript() =>
     [
         new SessionStarted("session-1"),
-        new TextDelta("Starting with the layers, then the plot and the 9\" outer walls. "),
-        new TextDone("Starting with the layers, then the plot and the 9\" outer walls. I'll look at the drawing after each stage."),
-        new ToolCallStarted("c1", "get_drawing_info", "", "revit"),
-        new ToolCallFinished("c1", true, "Architectural units (feet-inches), empty drawing"),
-        new ToolCallStarted("c2", "run_commands", "title: Layers, steps: 3 items", "revit"),
-        new ToolCallFinished("c2", true, "3 commands finished."),
-        new ToolCallStarted("c3", "run_commands", "title: Plot and outer walls, steps: 6 items", "revit"),
-        new ToolCallFinished("c3", true, "6 commands finished."),
+        new TextDelta("Starting with the project setup, then the 9\" outer walls. "),
+        new TextDone("Starting with the project setup, then the 9\" outer walls. I'll look at the model after each stage."),
+        new ToolCallStarted("c1", "get_model_info", "", "revit"),
+        new ToolCallFinished("c1", true, "Feet and inches, levels Level 1 and Level 2, empty model"),
+        new ToolCallStarted("c2", "setup_project", "units: feet_inches, floors: 2", "revit"),
+        new ToolCallFinished("c2", true, "Set up 6 levels, 2 wall types and 7 door and window types."),
+        new ToolCallStarted("c3", "create_elements", "title: Outer walls (9\"), items: 1 item", "revit"),
+        new ToolCallFinished("c3", true, "Created 4 walls."),
         new ToolCallStarted("c4", "capture_view", "", "revit"),
-        new ToolCallFinished("c4", true, "View 46' x 32' around the plan"),
-        new ToolCallStarted("c5", "run_commands", "title: Inner walls (4 1/2\"), steps: 5 items", "revit"),
+        new ToolCallFinished("c4", true, "GROUND FLOOR, 46' x 32' around the plan"),
+        new ToolCallStarted("c5", "create_elements", "title: Inner walls (4 1/2\"), items: 3 items", "revit"),
     ];
 
-    /// <summary>What the plug-in reports for the calls of <see cref="DraftingScript"/> (full arguments and results).</summary>
+    /// <summary>What the add-in reports for the calls of <see cref="DraftingScript"/> (full arguments and results).</summary>
     internal static void ReportDraftingCalls(IToolActivitySink sink)
     {
-        var layers = Commands("Layers",
-            ("-LAYER", ["M", "A-WALL", "C", "7", "A-WALL", ""], "walls"),
-            ("-LAYER", ["M", "A-PLOT", "C", "8", "A-PLOT", "L", "DASHED", "A-PLOT", ""], "plot line"),
-            ("-LAYER", ["S", "A-PLOT", ""], null));
-        sink.OnToolCallStarting("run_commands", layers);
-        sink.OnToolCallFinished("run_commands", layers, new ToolResult { Success = true, Message = "3 commands finished." });
+        var setup = new JsonObject { ["units"] = "feet_inches", ["floors"] = 2 };
+        sink.OnToolCallStarting("setup_project", setup);
+        sink.OnToolCallFinished("setup_project", setup, new ToolResult { Success = true, Message = "Set up 6 levels, 2 wall types and 7 door and window types.", CreatedIds = [501, 502, 503, 504] });
 
-        var walls = Commands("Plot and outer walls",
-            ("RECTANG", ["0,0", "@30',40'"], "plot boundary"),
-            ("-LAYER", ["S", "A-WALL", ""], null),
-            ("PLINE", ["3',5'", "@24'<0", "@30'<90", "@24'<180", "C"], "outer face of the walls"),
-            ("OFFSET", ["9\"", "L", "15',20'", ""], "inner face"),
-            ("FILLET", ["R", "0", "L", "L"], null),
-            ("ZOOM", ["E"], null));
-        sink.OnToolCallStarting("run_commands", walls);
-        sink.OnToolCallFinished("run_commands", walls, new ToolResult
+        var walls = Items("Outer walls (9\")", new JsonObject
+        {
+            ["type"] = "walls",
+            ["points"] = new JsonArray("2'4.5,3'4.5", "27'7.5,3'4.5", "27'7.5,36'7.5", "2'4.5,36'7.5"),
+            ["closed"] = true,
+            ["thickness"] = "9",
+            ["top_level"] = "FIRST FLOOR",
+        });
+        sink.OnToolCallStarting("create_elements", walls);
+        sink.OnToolCallFinished("create_elements", walls, new ToolResult
         {
             Success = true,
-            Message = "6 commands finished.",
+            Message = "Created 4 walls.",
             CreatedIds = [0x2A1, 0x2A2, 0x2A3, 0x2A4],
-            DeletedIds = [0x2A0],
-            Warnings = ["FILLET was left waiting at \"Select first object:\" - pressed Esc."],
+            ModifiedIds = [0x2A0],
+            Warnings = ["Highlighted walls overlap. One of them may be ignored when Revit finds room boundaries."],
         });
 
         sink.OnToolCallFinished("capture_view", new JsonObject(), new ToolResult
         {
             Success = true,
-            Message = "View 46' x 32' around the plan",
+            Message = "GROUND FLOOR, 46' x 32' around the plan",
             Images = [ToolImage.FromPng(TestImages.DrawingPng(360, 240))],
         });
 
-        var inner = Commands("Inner walls (4 1/2\")",
-            ("-LAYER", ["S", "A-WALL", ""], null),
-            ("LINE", ["3'9\",19'", "@23'6\"<0", ""], "living / bedroom wall"),
-            ("OFFSET", ["4-1/2\"", "L", "15',22'", ""], null),
-            ("LINE", ["15',5'9\"", "@13'3\"<90", ""], "kitchen wall"),
-            ("OFFSET", ["4-1/2\"", "L", "16',12'", ""], null));
-        sink.OnToolCallStarting("run_commands", inner);
+        var inner = Items("Inner walls (4 1/2\")",
+            new JsonObject { ["type"] = "wall", ["from"] = "12'2.25,3'4.5", ["to"] = "12'2.25,36'7.5", ["thickness"] = "4.5" },
+            new JsonObject { ["type"] = "wall", ["from"] = "2'4.5,19'2.25", ["to"] = "12'2.25,19'2.25", ["thickness"] = "4.5" },
+            new JsonObject { ["type"] = "wall", ["from"] = "12'2.25,24'2.25", ["to"] = "27'7.5,24'2.25", ["thickness"] = "4.5" });
+        sink.OnToolCallStarting("create_elements", inner);
     }
 
-    internal static JsonObject Commands(string title, params (string Command, string[] Inputs, string? Note)[] steps)
-    {
-        var array = new JsonArray();
-        foreach (var (command, inputs, note) in steps)
-        {
-            var step = new JsonObject { ["command"] = command, ["inputs"] = new JsonArray([.. inputs.Select(i => (JsonNode)i)]) };
-            if (note is not null)
-            {
-                step["note"] = note;
-            }
-
-            array.Add(step);
-        }
-
-        return new JsonObject { ["title"] = title, ["steps"] = array };
-    }
+    internal static JsonObject Items(string title, params JsonObject[] items) =>
+        new() { ["title"] = title, ["level"] = "GROUND FLOOR", ["items"] = new JsonArray([.. items]) };
 
     internal static PlanUpdate Plan(params PlanTaskStatus[] statuses)
     {
-        string[] titles = ["Setup: units and layers", "Plot and outer walls (9\")", "Inner walls (4 1/2\")", "Doors and windows", "Staircase", "Room names", "Dimensions"];
+        string[] titles = ["Setup: levels and types", "Outer walls (9\")", "Inner walls (4 1/2\")", "Doors and windows", "Staircase", "Rooms", "Dimensions and tags"];
         return new PlanUpdate
         {
             Title = "Ground floor plan · 30' x 40' plot, east facing",
@@ -413,17 +396,17 @@ public sealed class PaneRenderTests : IDisposable
         };
     }
 
-    internal static QuestionRequest DrawItQuestion() => new()
+    internal static QuestionRequest BuildItQuestion() => new()
     {
         Questions =
         [
             new UserQuestion
             {
                 Header = "Room sizes",
-                Question = "Shall I draw this plan?",
+                Question = "Shall I build this?",
                 Options =
                 [
-                    new QuestionOption { Label = "Draw it", Description = "Plot, 9\" outer walls, rooms as listed", Recommended = true },
+                    new QuestionOption { Label = "Build it", Description = "Levels, 9\" outer walls, rooms as listed", Recommended = true },
                     new QuestionOption { Label = "Change sizes" },
                     new QuestionOption { Label = "Change rooms" },
                 ],
@@ -478,15 +461,15 @@ public sealed class PaneRenderTests : IDisposable
         """;
 
     private const string SummaryMarkdown = """
-        ## Drawing summary
+        ## Model summary
 
-        **GF-plan-30x40.dwg** uses architectural units (feet-inches) and holds the ground floor plan.
+        **GF-plan-30x40.rvt** uses feet and inches and holds the ground floor of a G+1 house.
 
-        | Layer | Objects | Notes |
+        | Category | Elements | Notes |
         |---|---|---|
-        | A-WALL | 48 | 9" outer, 4 1/2" inner |
-        | A-DOOR | 7 | 3'-0" main door |
-        | A-DIMS | 22 | all in feet-inches |
+        | Walls | 14 | 9" outer, 4 1/2" inner |
+        | Doors | 7 | MD 3'-6" main door |
+        | Dimensions | 22 | all in feet-inches |
 
         Worth checking:
         - **Toilet** has no window yet
@@ -495,7 +478,7 @@ public sealed class PaneRenderTests : IDisposable
         1. Add the toilet ventilator
         2. Dimension the staircase
 
-        > Each command run is one undo step (Ctrl+Z).
+        > Each AI step is one undo step in Revit (Ctrl+Z).
 
         ```
         Plot      30'-0" x 40'-0"

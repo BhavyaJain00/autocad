@@ -1,5 +1,5 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
-using RevitCopilot.Core.Drafting;
 using RevitCopilot.Core.Learning;
 using RevitCopilot.Core.Services;
 using RevitCopilot.Core.Tools;
@@ -11,27 +11,35 @@ public sealed class BuiltInKnowledgeTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "RevitCopilotTests", "builtin-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void The_recipes_are_embedded_and_parse_as_recipes_with_valid_run_commands_steps()
+    public void The_recipes_are_embedded_and_parse_as_recipes_of_revit_tool_calls()
     {
         var slugs = BuiltInKnowledge.Recipes.Select(r => r.Slug).ToList();
         Assert.Equal(new[] { "colour-presentation-elevation", "electrical-layout-first-draft", "plumbing-layout-first-draft" }, slugs);
-        var runCommands = DraftingTools.RunCommandsDefinition();
+        var tools = typeof(RevitToolNames).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToHashSet(StringComparer.Ordinal);
+        var saveRecipe = KnowledgeTools.SaveRecipeDefinition();
         foreach (var builtIn in BuiltInKnowledge.Recipes)
         {
             var recipe = KnowledgeStore.ParseRecipe(builtIn.Slug, builtIn.Markdown);
-            Assert.Equal("2026-11-19", recipe.Date);
+            Assert.Equal("2026-12-04", recipe.Date);
             Assert.False(string.IsNullOrWhiteSpace(recipe.Description));
             Assert.False(string.IsNullOrWhiteSpace(recipe.Notes));
             var steps = Assert.IsType<JsonArray>(JsonNode.Parse(recipe.Steps));
             Assert.NotEmpty(steps);
-            Assert.Empty(JsonSchemaValidator.Validate(runCommands.InputSchema, new JsonObject { ["title"] = recipe.Title, ["steps"] = steps.DeepClone() }));
+
+            // The steps are what save_recipe stores ({tool, arguments, note}), so a saved copy reads the same.
+            Assert.Empty(JsonSchemaValidator.Validate(saveRecipe.InputSchema, new JsonObject { ["name"] = recipe.Title, ["description"] = recipe.Description, ["steps"] = steps.DeepClone() }));
             foreach (var step in steps)
             {
-                var command = step!["command"]!.GetValue<string>();
-                var inputs = step["inputs"]?.AsArray().Select(i => i!.GetValue<string>()).ToList() ?? [];
-                var verdict = CommandPolicy.ClassifyStep(command, inputs);
-                Assert.True(verdict.IsAllowed, $"{builtIn.Slug}: {command} {string.Join(" ", inputs)} -> {verdict.Describe()}");
+                Assert.Contains(step!["tool"]!.GetValue<string>(), tools);
+                Assert.Null(step["command"]);
             }
+
+            Assert.DoesNotContain("run_commands", builtIn.Markdown, StringComparison.Ordinal);
+            Assert.DoesNotContain("-INSERT", builtIn.Markdown, StringComparison.Ordinal);
+            Assert.DoesNotContain("layer", builtIn.Markdown, StringComparison.OrdinalIgnoreCase);
         }
 
         var electrical = BuiltInKnowledge.Recipes.Single(r => r.Slug.StartsWith("electrical", StringComparison.Ordinal)).Markdown;
@@ -41,13 +49,13 @@ public sealed class BuiltInKnowledgeTests : IDisposable
         Assert.Contains("4'-0\"", electrical, StringComparison.Ordinal);
         Assert.Contains("1'-0\"", electrical, StringComparison.Ordinal);
 
-        // Every block a recipe inserts exists in the library.
+        // This PC's Revit library is often empty: loaded types first, then load_family, then the user loads the family;
+        // 2D symbols are only a fallback and are never called fixtures.
         foreach (var markdown in new[] { electrical, plumbing })
         {
-            var steps = JsonNode.Parse(KnowledgeStore.ParseRecipe("x", markdown).Steps)!.AsArray();
-            foreach (var step in steps.Where(s => s!["command"]!.GetValue<string>() == "-INSERT"))
+            foreach (var phrase in new[] { "list_types", "load_family", "ask_user", "Insert > Load Autodesk Family", "never say a fixture was placed" })
             {
-                Assert.NotNull(SymbolLibrary.Find(step!["inputs"]![0]!.GetValue<string>()));
+                Assert.Contains(phrase, markdown, StringComparison.Ordinal);
             }
         }
     }

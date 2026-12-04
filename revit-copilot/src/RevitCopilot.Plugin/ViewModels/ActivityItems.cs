@@ -543,13 +543,13 @@ public sealed class ToolActivityItem : ObservableObject
     }
 
     /// <summary>
-    /// True when the CLI's result summary is shown under a run_commands or capture_view row. Hidden once the plug-in
-    /// reported the full result (counts and warnings say more) and for other tools (it is in the details). The learning
-    /// tools always show it ("Remembered: walls are 9\" thick").
+    /// True when the CLI's result summary is shown under a build or capture_view row ("Created 4 walls."). Hidden once
+    /// the add-in reported the full result (counts and warnings say more) and for other tools (it is in the details).
+    /// The learning tools always show it ("Remembered: walls are 9\" thick").
     /// </summary>
     public bool ShowResultLine =>
         IsSucceeded
-        && (ToolActivityText.IsLearning(Name) || (Kind != ActivityKind.Other && !HasResultDetails))
+        && (ToolActivityText.IsLearning(Name) || ((Kind != ActivityKind.Other || IsBuild) && !HasResultDetails))
         && !string.IsNullOrWhiteSpace(ResultSummary);
 
     /// <summary>Error text when it failed.</summary>
@@ -602,7 +602,7 @@ public sealed class ToolActivityItem : ObservableObject
         }
     }
 
-    /// <summary>"4 created · 1 erased" from the plug-in's result, or null.</summary>
+    /// <summary>"4 created · 1 deleted" from the add-in's result, or null.</summary>
     public string? OutcomeText
     {
         get => _outcomeText;
@@ -1070,6 +1070,7 @@ public static partial class ToolActivityText
         ["join"] = ("Joining", "Joined", "Join"),
         ["unjoin"] = ("Unjoining", "Unjoined", "Unjoin"),
         ["attach_top"] = ("Attaching the top of", "Attached the top of", "Attach the top of"),
+        ["detach_top"] = ("Detaching the top of", "Detached the top of", "Detach the top of"),
     };
 
     /// <summary>The CLIs' web search tools (Claude Code, Codex, Gemini CLI).</summary>

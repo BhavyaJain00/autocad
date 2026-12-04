@@ -23,7 +23,7 @@ public sealed class KnowledgeRecallTests : IDisposable
         store.SaveRecipe(
             "Dog-legged stair",
             "Two flights of 9 risers with a landing; first point = bottom-left of the stair hall.",
-            JsonNode.Parse("""[{"command":"PLINE","inputs":["0,0","@3'6,0",""]},{"command":"-ARRAY","inputs":["L","","R","9","1","10"]}]""")!.AsArray(),
+            JsonNode.Parse("""[{"tool":"create_elements","arguments":{"title":"Stair","items":[{"type":"stair","kind":"dog_legged","start":"0,0","direction":"north","turn":"left"}]}},{"tool":"tag_elements","arguments":{"categories":["stairs"]}}]""")!.AsArray(),
             null);
         store.MergeStyle(new StyleProfile { Sections = [(StyleProfile.TextSection, ["Style ARCH (arial.ttf, height 0): heights 9\" x40, 6\" x25"])] });
         return store;
@@ -39,12 +39,21 @@ public sealed class KnowledgeRecallTests : IDisposable
     }
 
     [Fact]
-    public void Recipes_are_found_by_title_and_by_their_commands()
+    public void Recipes_are_found_by_title_and_by_their_tools()
     {
         var snapshot = Filled().Read();
         Assert.Equal("Dog-legged stair", KnowledgeRecall.Search(snapshot, "staircase")[0].Item.Title);
-        Assert.Equal("Dog-legged stair", KnowledgeRecall.Search(snapshot, "array")[0].Item.Title);
+        Assert.Equal("Dog-legged stair", KnowledgeRecall.Search(snapshot, "elements")[0].Item.Title);
+        Assert.Equal("Dog-legged stair", KnowledgeRecall.Search(snapshot, "tag")[0].Item.Title);
         Assert.Empty(KnowledgeRecall.Search(snapshot, "elevation hatch"));
+    }
+
+    [Fact]
+    public void Recipe_tools_and_item_types_are_searchable_and_old_command_steps_still_work()
+    {
+        var recipe = new KnowledgeRecipe("doors", "Doors", "d", null, "[{\"tool\":\"create_elements\",\"arguments\":{\"items\":[{\"type\":\"door\"},{\"type\":\"window\"},{\"type\":\"door\"}]}},{\"command\":\"PLINE\"}]", null);
+        Assert.Equal("create_elements door window PLINE", KnowledgeRecall.RecipeCommands(recipe));
+        Assert.Equal(string.Empty, KnowledgeRecall.RecipeCommands(new KnowledgeRecipe("x", "X", "x", null, "not json", null)));
     }
 
     [Fact]
@@ -80,7 +89,7 @@ public sealed class KnowledgeRecallTests : IDisposable
         {
             ["name"] = "Window in 9 inch wall",
             ["description"] = "4' window, faces y=3' and 3'9.",
-            ["steps"] = JsonNode.Parse("""[{"command":"BREAK","inputs":["7'4.5,3'","F","5'4.5,3'","@4',0"]}]"""),
+            ["steps"] = JsonNode.Parse("""[{"tool":"create_elements","arguments":{"title":"Window","items":[{"type":"window","at":"6'4.5,3'4.5","family_type":"W1"}]},"note":"centred in the room's wall"}]"""),
         });
         Assert.True(recipe.Success, recipe.Message);
 
@@ -88,7 +97,7 @@ public sealed class KnowledgeRecallTests : IDisposable
         Assert.True(recall.Success);
         var item = recall.Data!["items"]!.AsArray().Single()!;
         Assert.Equal("recipe", item["kind"]!.GetValue<string>());
-        Assert.Equal("BREAK", item["steps"]![0]!["command"]!.GetValue<string>());
+        Assert.Equal("create_elements", item["steps"]![0]!["tool"]!.GetValue<string>());
 
         var overview = KnowledgeTools.Execute(store, KnowledgeTools.RecallKnowledge, null);
         Assert.Equal(2, overview.Data!["items"]!.AsArray().Count);
@@ -97,7 +106,7 @@ public sealed class KnowledgeRecallTests : IDisposable
         Assert.False(forget.Success);
         Assert.Contains("Kitchen", forget.Message!, StringComparison.Ordinal);
 
-        var lesson = KnowledgeTools.Execute(store, KnowledgeTools.SaveLesson, new JsonObject { ["mistake"] = "SYSMON notices", ["fix"] = "not errors" });
+        var lesson = KnowledgeTools.Execute(store, KnowledgeTools.SaveLesson, new JsonObject { ["mistake"] = "Door swung into the passage", ["fix"] = "facing_toward a point inside the room" });
         Assert.True(lesson.Success);
     }
 
@@ -113,18 +122,22 @@ public sealed class KnowledgeRecallTests : IDisposable
     [Fact]
     public void Learning_tool_definitions_are_valid_and_the_bridge_names_are_reserved()
     {
-        foreach (var definition in KnowledgeTools.BridgeDefinitions().Append(KnowledgeTools.LearnStyleFromDrawingDefinition()))
+        foreach (var definition in KnowledgeTools.BridgeDefinitions().Append(KnowledgeTools.LearnStyleFromModelDefinition()))
         {
             Assert.Empty(definition.Lint());
             Assert.True(definition.Description.Length < 1_200, definition.Name);
+            Assert.DoesNotContain("AutoCAD", definition.Description, StringComparison.Ordinal);
         }
 
         Assert.All(KnowledgeTools.BridgeNames, n => Assert.Contains(n, BridgeTools.ReservedNames));
-        Assert.DoesNotContain(KnowledgeTools.LearnStyleFromDrawing, BridgeTools.ReservedNames);
+        Assert.DoesNotContain(KnowledgeTools.LearnStyleFromModel, BridgeTools.ReservedNames);
+        Assert.Equal("learn_style_from_model", KnowledgeTools.LearnStyleFromModelDefinition().Name);
         Assert.Equal(ToolRisk.Read, KnowledgeTools.RecallKnowledgeDefinition().Risk);
         Assert.Equal(ToolRisk.Write, KnowledgeTools.RememberRuleDefinition().Risk);
-        Assert.Empty(JsonSchemaValidator.Validate(KnowledgeTools.SaveRecipeDefinition().InputSchema, JsonNode.Parse("""{"name":"Door","description":"door","steps":[{"command":"LINE","inputs":["0,0","@3',0",""],"note":"leaf"}]}""")!));
-        Assert.NotEmpty(JsonSchemaValidator.Validate(KnowledgeTools.SaveRecipeDefinition().InputSchema, JsonNode.Parse("""{"name":"Door","description":"d","steps":[]}""")!));
+        var recipeSchema = KnowledgeTools.SaveRecipeDefinition().InputSchema;
+        Assert.Empty(JsonSchemaValidator.Validate(recipeSchema, JsonNode.Parse("""{"name":"Door","description":"door","steps":[{"tool":"create_elements","arguments":{"title":"Door","items":[{"type":"door","at":"4'7.5,10'2.25","family_type":"D"}]},"note":"room door"}]}""")!));
+        Assert.NotEmpty(JsonSchemaValidator.Validate(recipeSchema, JsonNode.Parse("""{"name":"Door","description":"d","steps":[]}""")!));
+        Assert.NotEmpty(JsonSchemaValidator.Validate(recipeSchema, JsonNode.Parse("""{"name":"Door","description":"door","steps":[{"command":"LINE","inputs":["0,0"]}]}""")!));
     }
 }
 
@@ -203,19 +216,24 @@ public sealed class InstructionTests
             Assert.DoesNotContain(command, RevitCopilot.Core.Drafting.DraftingTools.RunCommandsDescription, StringComparison.Ordinal);
         }
 
-        foreach (var tool in new[] { "recall_knowledge", "remember_rule", "save_recipe", "save_lesson", "learn_style_from_drawing", "forget", "Learn my style from this drawing?" })
+        foreach (var tool in new[] { "recall_knowledge", "remember_rule", "save_recipe", "save_lesson", "learn_style_from_model", "forget", "Learn my style from this model?" })
         {
             Assert.Contains(tool, CopilotInstructions.Default, StringComparison.Ordinal);
+        }
+
+        foreach (var autocad in new[] { "run_commands", "draw_entities", "get_drawing_info", "list_layers", "AutoCAD", "command line" })
+        {
+            Assert.DoesNotContain(autocad, CopilotInstructions.Default, StringComparison.Ordinal);
+            Assert.DoesNotContain(autocad, CopilotInstructions.Reviewer, StringComparison.Ordinal);
         }
     }
 
     [Fact]
-    public void Architecture_note_only_for_Revit_Architecture()
+    public void The_product_name_does_not_change_the_instructions()
     {
-        Assert.Contains(CopilotInstructions.ArchitectureNote, CopilotInstructions.Compose("Revit Architecture 2027", null), StringComparison.Ordinal);
-        Assert.Contains(CopilotInstructions.ArchitectureNote, CopilotInstructions.Compose("Revit MEP 2027", null), StringComparison.Ordinal);
         Assert.Equal(CopilotInstructions.Default, CopilotInstructions.Compose(null, null));
-        Assert.Equal(CopilotInstructions.Default, CopilotInstructions.Compose("Civil 3D 2027", " "));
+        Assert.Equal(CopilotInstructions.Default, CopilotInstructions.Compose("Revit 2027", " "));
+        Assert.Equal(CopilotInstructions.Default, CopilotInstructions.Compose("Revit Architecture 2027", null));
     }
 
     [Fact]
@@ -226,7 +244,7 @@ public sealed class InstructionTests
         Assert.True(composed.Length <= CopilotInstructions.MaxComposedLength);
         Assert.EndsWith("...", composed, StringComparison.Ordinal);
         Assert.Contains(KnowledgeDigest.Heading, composed, StringComparison.Ordinal);
-        Assert.True(CopilotInstructions.Default.Length + KnowledgeDigest.MaxCharacters + CopilotInstructions.ArchitectureNote.Length + 4 <= CopilotInstructions.MaxComposedLength);
+        Assert.True(CopilotInstructions.Default.Length + KnowledgeDigest.MaxCharacters + 4 <= CopilotInstructions.MaxComposedLength);
     }
 
     [Theory]

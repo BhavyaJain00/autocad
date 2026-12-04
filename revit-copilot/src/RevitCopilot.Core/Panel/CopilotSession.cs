@@ -663,12 +663,12 @@ public sealed class CopilotSession : ICopilotSession, ICopilotAssist
     private string BuildReviewPrompt(string? focus)
     {
         var builder = new StringBuilder("Review ")
-            .Append(string.IsNullOrWhiteSpace(focus) ? "the drawing in this chat's Revit drawing" : focus.Trim())
+            .Append(string.IsNullOrWhiteSpace(focus) ? "the model of this chat in Revit" : focus.Trim())
             .Append(" as a senior architect. Use only the read-only tools, follow your checklist and answer in the exact format.");
         var context = Journal.DescribeContext(includeCurrentJob: false);
         if (context.Length > 0)
         {
-            builder.Append("\n\nWhat the user asked for and the task list (context only; check the drawing itself):\n").Append(context);
+            builder.Append("\n\nWhat the user asked for and the task list (context only; check the model itself):\n").Append(context);
         }
 
         var text = builder.ToString();

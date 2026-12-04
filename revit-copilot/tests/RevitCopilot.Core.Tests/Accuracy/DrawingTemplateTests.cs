@@ -5,18 +5,6 @@ namespace RevitCopilot.Core.Tests.Accuracy;
 
 public sealed class DrawingTemplateTests
 {
-    private static string BundleTemplate([System.Runtime.CompilerServices.CallerFilePath] string source = "")
-    {
-        var dir = new DirectoryInfo(Path.GetDirectoryName(source)!);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "RevitCopilot.sln")))
-        {
-            dir = dir.Parent;
-        }
-
-        Assert.NotNull(dir);
-        return Path.Combine(dir!.FullName, "deploy", "RevitCopilot.bundle", "Contents", "Templates", DrawingTemplate.FileName);
-    }
-
     [Fact]
     public void Default_HasTheStandardLayersWithColoursLinetypesAndLineweights()
     {
@@ -114,14 +102,6 @@ public sealed class DrawingTemplateTests
         Assert.Contains("DIMFOO", ex.Message, StringComparison.Ordinal);
 
         Assert.Throws<FormatException>(() => DrawingTemplate.FromJson(new JsonObject { ["layers"] = new JsonArray(new JsonObject { ["name"] = "X" }) }));
-    }
-
-    [Fact]
-    public void BundleTemplateFile_EqualsTheBuiltInData()
-    {
-        var file = BundleTemplate();
-        Assert.True(File.Exists(file), file);
-        Assert.Equal(DrawingTemplate.Default.ToJsonText(), File.ReadAllText(file).ReplaceLineEndings("\n"));
     }
 
     [Fact]

@@ -190,14 +190,16 @@ public sealed class AccuracyToolsTests : IDisposable
     }
 
     [Fact]
-    public void Instructions_TellTheAiToValidateCheckAndUseTheTemplate()
+    public void Instructions_TellTheAiToValidateCheckAndSetUpTheProject()
     {
         var text = CopilotInstructions.Default;
         Assert.Contains("validate_plan", text, StringComparison.Ordinal);
-        Assert.Contains("check_drawing", text, StringComparison.Ordinal);
-        Assert.Contains("apply_drawing_template", text, StringComparison.Ordinal);
+        Assert.Contains("check_model", text, StringComparison.Ordinal);
+        Assert.Contains("setup_project", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("check_drawing", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("apply_drawing_template", text, StringComparison.Ordinal);
         Assert.True(text.Length < 15_500, $"{text.Length} characters");
-        Assert.Contains(DraftingGuides.Match("drawing setup layers"), g => g.Name == "Drawing setup");
+        Assert.Contains(DraftingGuides.Match("project setup levels"), g => g.Name == "Project setup");
         Assert.Contains(DraftingGuides.Match("room sizes"), g => g.Name == "Room sizes (India)");
     }
 }

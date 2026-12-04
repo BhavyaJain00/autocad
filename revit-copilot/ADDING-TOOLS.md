@@ -175,7 +175,9 @@ Register them in their family, here `AddInspectTools` and `AddModelTools`: `tool
 Then:
 
 - give the tool a friendly running / done title for the panel's activity rows in
-  `src/RevitCopilot.Plugin/ViewModels/ActivityItems.cs` (unknown tools fall back to a humanized name);
+  `src/RevitCopilot.Plugin/ViewModels/ActivityItems.cs` (`ToolActivityTests` fails for a registered tool without one);
+- renaming a tool or an argument: update the built-in recipes (`src/RevitCopilot.Core/Learning/BuiltIn/*.md`, tool
+  calls the AI repeats); `ServicesToolsTests` validates every recipe step against the registered tools' schemas;
 - if it changes how the AI should work, add one line to `CopilotInstructions.Default` (keep it under 15,500 characters:
   a test checks it; every turn also appends the turn settings and the "WHAT YOU HAVE LEARNED" digest, and Codex gets the
   whole text on its command line) or a guide in `DraftingGuides.cs` (returned by `recall_knowledge` on demand);
@@ -189,8 +191,7 @@ without Revit:
 
 - the definition: `definition.Lint()` is empty, and `JsonSchemaValidator.Validate(definition.InputSchema, args)` accepts
   typical arguments and rejects wrong ones;
-- pure helpers kept free of Revit types (put them in `RevitCopilot.Core` and test them in `tests/RevitCopilot.Core.Tests`,
-  or link them into `tests/RevitCopilot.McpBridge.Tests` like the Inspect helpers);
+- pure helpers kept free of Revit types (put them in `RevitCopilot.Core` and test them in `tests/RevitCopilot.Core.Tests`);
 - the bridge side with the stand-in Revit in `tests/RevitCopilot.McpBridge.Tests`, the panel in
   `tests/RevitCopilot.Plugin.Ui.Tests` (off-screen).
 

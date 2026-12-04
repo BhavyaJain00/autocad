@@ -63,23 +63,26 @@ public static class DraftingGuides
         new(
             "Furniture",
             ["furniture", "furnish", "furnished", "bed", "beds", "sofa", "dining", "wardrobe", "kitchen", "counter", "toilet", "wc", "basin"],
-            "Furniture is family instances: load_family {search} (Revit library: Furniture, Casework, Plumbing Fixtures), then component items in create_elements at their points and rotation on the level (list_types shows what is loaded). " +
+            "Furniture is family instances: component items in create_elements at their points and rotation on the level. list_types {category: furniture, casework or plumbing_fixtures} first and use what fits; else load_family {search}. " +
+            "The local Revit library is often empty: when nothing is found, ask_user to load the family (Insert > Load Autodesk Family, or Load Family from their folder), then list_types again. " +
             "Show it on a duplicate floor plan named FURNITURE LAYOUT. Double bed 6'x6'6 head against a wall, single bed 3'x6'6, side tables 1'6x1'6, wardrobe 2' deep (2'-6' wide), sofa 3' deep, centre table 2'x4', " +
             "dining 3'x5' with 1'6x1'6 chairs, kitchen counter 2' deep along two walls (L) with a sink 2'x1'6 under the window and the hob 2'x1'8 away from the door, fridge 2'6x2'6; " +
             "toilet: WC 1'6x2'3 (EWC) or Indian WC 1'6x2'0, basin 1'6x1'4, shower area 3'x3'. Keep 2'6-3' clear in front of beds and counters and never block door swings or windows. " +
-            "No family found: say so and offer a simple outline (detail lines + text_note) on the furniture plan."),
+            "Still no family: say so and offer a simple outline (detail lines + text_note) on the furniture plan, called an outline, never a placed family."),
         new(
             "Electrical layout",
             ["electrical", "electric", "wiring", "switchboard", "socket", "sockets", "light", "lights", "fan", "fans", "db", "earthing"],
-            "First draft for the electrician, on a duplicate of the floor plan named ELECTRICAL LAYOUT - <FLOOR> (create_views). load_family for the fixtures and devices (search \"switch\", \"receptacle\", \"light\", \"fan\"), " +
-            "then component items per room (switchboard 4'-0\" high on the door latch side, sockets 1'-0\", a fan and a light per room, 15A points for kitchen, geyser and washing machine, " +
-            "AC 7'-0\", DB near the main door), wiring runs as detail lines from the switchboards in that view, then place_services_legend (legend + the DRAFT note). " +
+            "First draft for the electrician, on a new floor plan of the level named ELECTRICAL LAYOUT - <FLOOR> (create_views). list_types {category: electrical} for the loaded switches, sockets, lights and fans; " +
+            "load_family for missing ones (search \"switch\", \"receptacle\", \"light\", \"fan\"); when nothing loads, ask_user to load them (Insert > Load Autodesk Family) or draw 2D symbols (detail_line + text_note), called symbols, never fixtures. " +
+            "Then component items per room (switchboard 4'-0\" high on the door latch side, sockets 1'-0\", a fan and a light per room, 15A points for kitchen, geyser and washing machine, " +
+            "AC 7'-0\", DB near the main door; host = the wall id for wall devices), wiring runs as detail lines from the switchboards in that view, then place_services_legend (legend + the DRAFT note). " +
             "Never give loads, wire sizes or MCB ratings as designed. Full norms: recipe \"Electrical layout (first draft)\"."),
         new(
             "Plumbing layout",
             ["plumbing", "drainage", "drain", "water", "supply", "pipe", "pipes", "stack", "shaft", "trap", "chamber", "tank", "sewer"],
-            "First draft for the plumber, on a duplicate of the floor plan named PLUMBING LAYOUT - <FLOOR> (create_views). load_family for the fixtures (search \"water closet\", \"basin\", \"sink\", \"floor drain\"), " +
-            "component items for fixtures and traps; supply runs (solid) and drainage runs (dashed) as detail lines in that view, stacks on outer walls or in shafts, inspection chambers in the setback, " +
+            "First draft for the plumber, on a new floor plan of the level named PLUMBING LAYOUT - <FLOOR> (create_views). list_types {category: plumbing} first; load_family for missing fixtures (search \"water closet\", \"basin\", \"sink\", \"floor drain\"); " +
+            "when nothing loads, ask_user to load them (Insert > Load Autodesk Family) or draw 2D symbols (detail_line + text_note), called symbols, never fixtures. " +
+            "Component items for fixtures and traps; supply runs (solid) and drainage runs (dashed) as detail lines in that view, stacks on outer walls or in shafts, inspection chambers in the setback, " +
             "slopes 1:40-1:60 as text_notes on the outlet runs, then place_services_legend (legend + the DRAFT note). Never give pipe sizes, slopes " +
             "or venting as designed. Full norms: recipe \"Plumbing layout (first draft)\"."),
         new(

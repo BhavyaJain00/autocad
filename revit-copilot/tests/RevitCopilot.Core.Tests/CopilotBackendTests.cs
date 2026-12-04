@@ -95,7 +95,7 @@ public sealed class CopilotBackendTests : IDisposable
         await CollectAsync(backend.SendAsync("next", [], CancellationToken.None));
         var second = runner.Requests[1].Instructions;
         Assert.Contains("Toilets at least 5'x7' clear", second, StringComparison.Ordinal);
-        Assert.Contains(RevitCopilot.Core.Agents.CopilotInstructions.ArchitectureNote, second, StringComparison.Ordinal);
+        Assert.Contains("REVIT FACTS", second, StringComparison.Ordinal);
     }
 
     [Fact]
