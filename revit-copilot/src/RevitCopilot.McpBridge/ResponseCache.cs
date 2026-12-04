@@ -4,11 +4,11 @@ using System.Text.Json.Nodes;
 namespace RevitCopilot.McpBridge;
 
 /// <summary>
-/// Cache of deterministic, expensive read results of one bridge (one CLI call of one chat): get_drawing_info,
-/// list_layers, list_entities pages, get_entity and recall_knowledge. Every entry carries the stamp it is valid for: the
-/// drawing revision (Revit bumps it on every object change, undo and drawing switch) for drawing tools, and the knowledge
-/// files' stamp for recall_knowledge. The bridge serves an entry only when the current stamp is the same and the entry is
-/// young enough, and clears the drawing entries after every call that may change the drawing.
+/// Cache of deterministic, expensive read results of one bridge (one CLI call of one chat): get_model_info,
+/// list_elements pages, get_element, list_types, list_views and recall_knowledge. Every entry carries the stamp it is
+/// valid for: the model revision (the add-in bumps it on every element change, undo and model switch) for model tools,
+/// and the knowledge files' stamp for recall_knowledge. The bridge serves an entry only when the current stamp is the
+/// same and the entry is young enough, and clears the model entries after every call that may change the model.
 /// </summary>
 public sealed class ResponseCache
 {
@@ -19,12 +19,12 @@ public sealed class ResponseCache
     public const int MaxTextLength = 400_000;
 
     /// <summary>
-    /// get_drawing_info also reports the view and the active command, which change without a revision change (ZOOM, the
-    /// user starting a command): its entries live only briefly.
+    /// get_model_info also reports the active view and the open models, which change without a revision change (the user
+    /// switching views): its entries live only briefly.
     /// </summary>
     public static readonly TimeSpan DrawingInfoMaxAge = TimeSpan.FromSeconds(20);
 
-    /// <summary>Lifetime of the other entries (layers, entities, knowledge).</summary>
+    /// <summary>Lifetime of the other entries (elements, types, views, knowledge).</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(10);
 
     private readonly Lock _gate = new();
@@ -40,9 +40,8 @@ public sealed class ResponseCache
         _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>The Revit tools whose results depend only on the drawing (and their arguments).</summary>
-    public static IReadOnlySet<string> DrawingTools { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { "get_drawing_info", "list_layers", "list_entities", "get_entity" };
+    /// <summary>The Revit tools whose results depend only on the model (and their arguments).</summary>
+    public static IReadOnlySet<string> DrawingTools => RevitCopilot.Core.Tools.RevitToolNames.ModelReadTools;
 
     /// <summary>Entries now.</summary>
     public int Count
@@ -67,7 +66,7 @@ public sealed class ResponseCache
 
     /// <summary>
     /// A young-enough entry for <paramref name="key"/> stored with <paramref name="stamp"/>; a different stamp drops the
-    /// entry (the drawing or the knowledge changed).
+    /// entry (the model or the knowledge changed).
     /// </summary>
     public bool TryGet(string key, long stamp, out BridgeCallResult result)
     {
@@ -75,7 +74,7 @@ public sealed class ResponseCache
         {
             if (_entries.TryGetValue(key, out var entry))
             {
-                var maxAge = key.StartsWith("get_drawing_info|", StringComparison.Ordinal) ? DrawingInfoMaxAge : MaxAge;
+                var maxAge = key.StartsWith(RevitCopilot.Core.Tools.RevitToolNames.GetModelInfo + "|", StringComparison.Ordinal) ? DrawingInfoMaxAge : MaxAge;
                 if (entry.Stamp == stamp && _time.GetUtcNow() - entry.StoredAt <= maxAge)
                 {
                     Interlocked.Increment(ref _hits);
@@ -121,7 +120,7 @@ public sealed class ResponseCache
         }
     }
 
-    /// <summary>Forgets the drawing results (after a call that may change the drawing); knowledge results stay.</summary>
+    /// <summary>Forgets the model results (after a call that may change the model); knowledge results stay.</summary>
     public void InvalidateDrawing()
     {
         lock (_gate)
@@ -178,7 +177,7 @@ public sealed class ResponseCache
 
 /// <summary>
 /// First-in-first-out gate for the calls one bridge sends to Revit: when a CLI sends several calls at once (the next
-/// run_commands stage queued behind the current one), they reach Revit in the order they were sent, one at a time.
+/// build stage queued behind the current one), they reach Revit in the order they were sent, one at a time.
 /// </summary>
 public sealed class FifoGate
 {

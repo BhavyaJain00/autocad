@@ -16,7 +16,7 @@ public static class RuleCategories
         ("stairs", "Stairs"),
         ("text", "Text and labels"),
         ("dimensions", "Dimensions"),
-        ("layers", "Layers and colours"),
+        ("views", "Views, sheets and graphics"),
         ("furniture", "Furniture and fixtures"),
         ("elevations_sections", "Elevations and sections"),
         ("site", "Site plan"),

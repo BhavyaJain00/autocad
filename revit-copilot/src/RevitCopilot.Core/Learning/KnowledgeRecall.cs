@@ -129,7 +129,10 @@ public static class KnowledgeRecall
         return score;
     }
 
-    /// <summary>The command names of a recipe's steps ("PLINE OFFSET -ARRAY").</summary>
+    /// <summary>
+    /// The searchable names of a recipe's steps: the tools and the element types of their items ("create_elements stair
+    /// room"), or the commands of older command steps ("PLINE OFFSET").
+    /// </summary>
     public static string RecipeCommands(KnowledgeRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
@@ -137,7 +140,21 @@ public static class KnowledgeRecall
         {
             if (JsonNode.Parse(recipe.Steps) is JsonArray steps)
             {
-                return string.Join(' ', steps.Select(s => s?["command"]?.GetValue<string>()).Where(c => c is not null));
+                var names = new List<string>();
+                foreach (var step in steps.OfType<JsonObject>())
+                {
+                    AddName(names, step["command"]);
+                    AddName(names, step["tool"]);
+                    if (step["arguments"] is JsonObject arguments && arguments["items"] is JsonArray items)
+                    {
+                        foreach (var item in items.OfType<JsonObject>())
+                        {
+                            AddName(names, item["type"]);
+                        }
+                    }
+                }
+
+                return string.Join(' ', names.Distinct(StringComparer.Ordinal));
             }
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException)
@@ -146,5 +163,13 @@ public static class KnowledgeRecall
         }
 
         return string.Empty;
+    }
+
+    private static void AddName(List<string> names, JsonNode? node)
+    {
+        if (node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+        {
+            names.Add(text.Trim());
+        }
     }
 }

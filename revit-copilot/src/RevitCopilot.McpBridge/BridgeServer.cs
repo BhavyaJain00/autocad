@@ -17,28 +17,24 @@ public static class BridgeServer
 
     /// <summary>Instructions sent to MCP clients on initialize.</summary>
     public const string Instructions =
-        "Drafts in the drawing open in the user's Revit 2027 through the AI Copilot add-in, using " +
-        "Revit's own commands the way a person does. " +
-        "1) Start with get_drawing_info: drawing units (INSUNITS/LUNITS: whether 1 unit is an inch, a foot or a " +
-        "millimetre), extents, current layer, current view, and whether a command is still active. All coordinates " +
-        "and lengths in every tool are in drawing units. " +
-        "2) Create new objects with draw_entities (lines, polylines, rectangles, circles, arcs, text, mtext, dimensions, " +
-        "hatches, block inserts made directly in one undo step: fast, exact, no prompts). Edit with run_commands: each " +
-        "step is one Revit command (OFFSET, TRIM, FILLET, MOVE, COPY, -LAYER, ZOOM...) and the inputs typed at its " +
-        "prompts (\"\" presses Enter). The user watches every " +
-        "command and value appear in the command line. One call is one undo step; the result lists the prompts Revit " +
-        "showed, inputs it rejected, commands left waiting (cancelled with Esc) and the entities created, modified or " +
-        "erased. Prefer the dash forms of commands that open dialogs (-LAYER, -HATCH, -INSERT). Saving, plotting, " +
-        "purging and erasing everything ask the user first; scripts, LISP, plug-ins and file commands are blocked. " +
-        "3) Check your work like a drafter: capture_view returns a picture of the current view (PNG) to look at, and " +
-        "list_entities, get_entity, list_layers and get_sysvars return exact geometry and settings. Look after every " +
-        "major step and fix what is wrong before continuing. " +
-        "4) undo reverts your last run_commands / draw_entities calls; cancel_command presses Esc if a command is stuck. " +
-        "If tools report that Revit is not reachable, call revit_status. " +
-        "5) Learn: recall_knowledge before drawing and follow the user's rules and style; remember_rule when the user " +
+        "Builds and documents the model open in the user's Revit 2027 through the AI Copilot add-in. " +
+        "1) Start with get_model_info: units, levels, active view, element counts, open models. Lengths are text with " +
+        "units (\"12'6\" feet-inches; bare numbers are inches; \"3500mm\"), points \"x,y\" (x east, y north), levels, " +
+        "types and views by name or id. " +
+        "2) Build with create_elements (levels, walls by centreline, doors and windows in their walls, floors, roofs, " +
+        "rooms, stairs, components, lines, text), edit with modify_elements, set_parameters and create_types. Every call " +
+        "is one undo step (all or nothing) and returns the created / changed ids and Revit's warnings. " +
+        "3) Document with create_views, add_dimensions, tag_elements, create_sheets, plan_drawing_set and " +
+        "create_drawing_set; elevations and sections are views of the model, never drawn by hand. " +
+        "4) Check your work like an architect: capture_view returns a picture of any view (PNG), list_elements, " +
+        "get_element, list_types and list_views return exact data, validate_plan and check_model compare the model with " +
+        "the plan. Look after every major stage and fix what is wrong before continuing. " +
+        "5) undo reverts your last calls. Deleting elements, restoring a checkpoint and exporting a PDF ask the user " +
+        "first. If tools report that Revit is not reachable, call revit_status. " +
+        "6) Learn: recall_knowledge before building and follow the user's rules and style; remember_rule when the user " +
         "corrects you or states a preference, save_recipe after a stage works, save_lesson after fixing a mistake, " +
-        "learn_style_from_drawing on the user's own finished drawing (local Markdown files the user can edit). " +
-        "6) Also: pick_point / get_selection / select_objects (the user's clicks and selection), create_checkpoint / " +
+        "learn_style_from_model on the user's own finished model (local Markdown files the user can edit). " +
+        "7) Also: pick_point / get_selection / select_elements (the user's clicks and selection), create_checkpoint / " +
         "restore_checkpoint / get_resume_info (recovery), and the services and presentation tools (see their descriptions).";
 
     /// <summary>Bridge version (assembly informational version).</summary>

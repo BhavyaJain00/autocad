@@ -58,6 +58,11 @@ public sealed class ToggleAiButtonCommand : IExternalCommand
         {
             var shown = QuickAskService.ToggleButton();
             CopilotLog.Info($"Quick Ask: floating AI button {(shown ? "shown" : "hidden")} from the ribbon.");
+            if (!QuickAskService.IsRunning)
+            {
+                TaskDialog.Show("AI Copilot", "Quick Ask is not running, so the AI button cannot show now (see AI Copilot tab > Status and the log). The setting was saved.");
+            }
+
             return Result.Succeeded;
         }
         catch (Exception ex)

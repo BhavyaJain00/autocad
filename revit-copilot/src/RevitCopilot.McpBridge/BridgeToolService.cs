@@ -24,8 +24,8 @@ public sealed record BridgeCallResult(string Text, bool IsError)
 /// <summary>
 /// The bridge's tool logic, independent of the MCP SDK types: lists Revit tools (cached per connection) plus the
 /// bridge's own tools, and routes calls to the add-in (tools.call), to the panel (ui.askUser / ui.updatePlan) or to the
-/// local knowledge files (the learning tools of <see cref="KnowledgeTools"/>, which need neither Revit nor a turn at
-/// its command line, so they are answered here, also while Revit is busy or closed).
+/// local knowledge files (the learning tools of <see cref="KnowledgeTools"/>, which need neither Revit nor a turn in
+/// its queue, so they are answered here, also while Revit is busy or closed).
 /// </summary>
 public sealed class BridgeToolService
 {
@@ -196,7 +196,7 @@ public sealed class BridgeToolService
     /// <summary>True when this bridge only lists and runs tools that read (--readonly).</summary>
     public bool IsReadOnly => _readOnly;
 
-    /// <summary>Name of the call that only fetches the drawing revision (the add-in answers an unknown tool at once, with the revision).</summary>
+    /// <summary>Name of the call that only fetches the model revision (the add-in answers an unknown tool at once, with the revision).</summary>
     internal const string RevisionProbe = "__revit_copilot_revision";
 
     /// <summary>The bridge's own tools that only read (allowed with --readonly).</summary>
@@ -225,7 +225,7 @@ public sealed class BridgeToolService
 
         CopilotLog.Info($"Read-only bridge refused '{name}'.");
         return new BridgeCallResult(
-            $"'{name}' is not available: this is a read-only review. You can only look at the drawing (get_drawing_info, list_layers, list_entities, get_entity, get_sysvars, capture_view, recall_knowledge). Report the problem as a finding instead.",
+            $"'{name}' is not available: this is a read-only review. You can only look at the model (get_model_info, list_elements, get_element, list_types, list_views, capture_view, check_model, recall_knowledge). Report the problem as a finding instead.",
             IsError: true);
     }
 
@@ -271,24 +271,24 @@ public sealed class BridgeToolService
     }
 
     /// <summary>
-    /// An Revit tool call. All of this bridge's Revit calls pass a FIFO gate, so calls the CLI sends together (the next
-    /// run_commands or draw_entities stage queued behind the current one) reach Revit in order, one at a time; a drawing
-    /// stage that waited behind a drawing stage that failed is skipped, so a queued stage never builds on a broken one. Read results of
-    /// <see cref="ResponseCache.DrawingTools"/> are served from the cache while the drawing revision is unchanged; every
-    /// other call clears those entries.
+    /// A Revit tool call. All of this bridge's Revit calls pass a FIFO gate, so calls the CLI sends together (the next
+    /// build stage queued behind the current one) reach Revit in order, one at a time; a build stage
+    /// (<see cref="RevitToolNames.BuildTools"/>) that waited behind a build stage that failed is skipped, so a queued stage
+    /// never builds on a broken one. Read results of <see cref="ResponseCache.DrawingTools"/> are served from the cache
+    /// while the model revision is unchanged; every other call clears those entries.
     /// </summary>
     private async Task<BridgeCallResult> CallRevitAsync(string name, JsonObject? arguments, CancellationToken cancellationToken)
     {
         var failedBefore = Interlocked.Read(ref _failedStages);
-        var isStage = RevitCopilot.Core.Drafting.DrawEntitiesTool.IsDrawingCall(name);
+        var isStage = RevitToolNames.IsBuildCall(name);
         using var turn = await _revitGate.EnterAsync(cancellationToken).ConfigureAwait(false);
         if (isStage && Interlocked.Read(ref _failedStages) > failedBefore)
         {
             Interlocked.Increment(ref _failedStages);
             var title = arguments?["title"] is JsonValue titleValue && titleValue.TryGetValue<string>(out var t) ? $" '{t}'" : string.Empty;
-            CopilotLog.Info($"Queued {name}{title} skipped: a drawing stage sent before it failed.");
+            CopilotLog.Info($"Queued {name}{title} skipped: a build stage sent before it failed.");
             return new BridgeCallResult(
-                ToolResult.Fail($"Skipped: this queued {name}{title} was not run because a run_commands or draw_entities call sent before it failed. Look at that result and the drawing (capture_view), fix the failed stage, then send this stage again.").ToJson(),
+                ToolResult.Fail($"Skipped: this queued {name}{title} was not run because a build call sent before it failed. Look at that result and the model (capture_view), fix the failed stage, then send this stage again.").ToJson(),
                 IsError: true);
         }
 
@@ -306,7 +306,7 @@ public sealed class BridgeToolService
 
         if (!cacheable && !IsKnownReadTool(name))
         {
-            // Anything else may change the drawing, the view or the current layer: start over.
+            // Anything else may change the model or the active view: start over.
             _cache.InvalidateDrawing();
         }
 
@@ -344,7 +344,7 @@ public sealed class BridgeToolService
         }
     }
 
-    /// <summary>The add-in's drawing revision now, or null when it could not be read.</summary>
+    /// <summary>The add-in's model revision now, or null when it could not be read.</summary>
     private async Task<long?> ProbeRevisionAsync(PipeClient client, CancellationToken cancellationToken)
     {
         try

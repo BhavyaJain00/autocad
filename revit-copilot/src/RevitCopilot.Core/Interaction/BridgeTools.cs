@@ -34,7 +34,7 @@ public static class BridgeTools
         Description =
             "Ask the user 1-4 clarifying questions in the AI Copilot panel and wait for the answers. " +
             "Each question is shown as clickable option cards (2-6 options) plus an optional free-text answer. " +
-            "Use it BEFORE building when key facts are missing (size, number of rooms, levels, wall type, units) " +
+            "Use it BEFORE building when key facts are missing (plot size, road side, number of floors, rooms) " +
             "instead of guessing; mark the option you suggest with recommended=true. " +
             "Returns {answers:[{question, selected:[labels], custom}], cancelled}. If cancelled is true, stop and wait for the user.",
         InputSchema = Schema.Object(
@@ -65,9 +65,9 @@ public static class BridgeTools
         Risk = ToolRisk.Read,
         Description =
             "Show or update the 'Task Progress' checklist in the AI Copilot panel. " +
-            "For any request needing 3 or more Revit operations, call it first with all steps 'pending', " +
+            "For any request needing 3 or more Revit tool calls, call it first with all stages 'pending', " +
             "then call it again (always with the FULL list) as each step becomes 'in_progress' and then 'completed' " +
-            "(or 'failed'/'skipped'). Keep titles short and concrete ('Create exterior walls').",
+            "(or 'failed'/'skipped'). Keep titles short and concrete ('Outer walls', 'Doors and windows').",
         InputSchema = Schema.Object(
             Schema.Opt("title", Schema.String("Optional checklist title.")),
             Schema.Req("tasks", Schema.Array(
@@ -87,7 +87,7 @@ public static class BridgeTools
         Risk = ToolRisk.Read,
         Description =
             "Report whether this MCP server is connected to a running Revit with the AI Copilot add-in " +
-            "(process id, Revit version, active document) and how many Revit tools are available. " +
+            "(process id, Revit version, active model) and how many Revit tools are available. " +
             "Call it when Revit tools fail with a connection error.",
         InputSchema = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject(), ["additionalProperties"] = false },
     };

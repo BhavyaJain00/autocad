@@ -34,6 +34,7 @@ public static class QuickAskService
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(uiApplication);
+        QuickAskRibbon.Attach(uiApplication);
         if (_session is not null || app.Dispatcher is not { } dispatcher)
         {
             return;
@@ -60,8 +61,6 @@ public static class QuickAskService
                 CopilotLog.Warn("Quick Ask did not clean up after a failed start", cleanup);
             }
         }
-
-        QuickAskRibbon.Attach(uiApplication);
     }
 
     /// <summary>Closes the Quick Ask windows, removes the keyboard hook and releases Revit's events. API context.</summary>

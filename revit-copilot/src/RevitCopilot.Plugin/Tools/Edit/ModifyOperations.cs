@@ -225,6 +225,9 @@ internal static class ModifyOperations
     {
         var wanted = operation["type"] ?? throw new ToolException($"{where}.type: give the new type by name (\"Basic Wall: Generic - 9\\\"\" or just its type name) or id.");
         var changed = new JsonArray();
+
+        // Read before changing: in rare cases (curtain panel <-> wall) Revit replaces the element and the old one is invalid.
+        var requested = Ids(elements);
         foreach (var element in elements)
         {
             if (!element.CanHaveTypeAssigned())
@@ -259,7 +262,7 @@ internal static class ModifyOperations
             changed.Add(new JsonObject { ["id"] = RevitIds.Text(newId), ["type"] = EditSupport.TypeLabel(type), ["typeId"] = RevitIds.Text(type.Id) });
         }
 
-        return new JsonObject { ["ids"] = Ids(elements), ["changed"] = changed };
+        return new JsonObject { ["ids"] = requested, ["changed"] = changed };
     }
 
     private static JsonObject Flip(List<Element> elements, bool hand, string where, Outcome outcome)

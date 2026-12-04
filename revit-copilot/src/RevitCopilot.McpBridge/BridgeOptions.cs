@@ -18,10 +18,10 @@ public sealed record BridgeOptions
                                   The panel passes this; leave it out when using the server from your own
                                   Claude Desktop / Claude Code / Codex / Gemini session.
           --session <id>          The panel chat tab this server works for (the panel passes it): questions, the task
-                                  list and approvals appear in that tab, and drawing tools act on that tab's drawing.
-          --readonly              Only tools that read (drawing info, layers, entities, picture, recall_knowledge):
-                                  drawing, learning and panel tools are hidden and refused (the second-opinion
-                                  reviewer runs with it).
+                                  list and approvals appear in that tab, and the Revit tools act on that tab's model.
+          --readonly              Only tools that read (model info, elements, types, views, pictures, check_model,
+                                  recall_knowledge): building, learning and panel tools are hidden and refused (the
+                                  second-opinion reviewer runs with it).
           --instances-dir <dir>   Folder with discovery files (default %LOCALAPPDATA%\RevitCopilot\instances).
           --connect-timeout <s>   Pipe connect timeout in seconds (default 3).
           --log <file>|none       Log file (default %LOCALAPPDATA%\RevitCopilot\logs\bridge.log).

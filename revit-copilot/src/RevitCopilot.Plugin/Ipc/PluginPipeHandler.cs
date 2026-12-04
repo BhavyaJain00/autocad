@@ -2,8 +2,11 @@ using System.Text.Json.Nodes;
 using RevitCopilot.Core.Diagnostics;
 using RevitCopilot.Core.Interaction;
 using RevitCopilot.Core.Ipc;
+using RevitCopilot.Core.Json;
 using RevitCopilot.Core.Panel;
+using RevitCopilot.Core.Recovery;
 using RevitCopilot.Core.Tools;
+using RevitCopilot.Plugin.Recovery;
 using RevitCopilot.Plugin.Revit;
 using RevitCopilot.Plugin.Tools;
 using RevitCopilot.Plugin.ViewModels;
@@ -33,6 +36,11 @@ public sealed class PluginPipeHandler : IPipeHandler
     public const string ServerName = "RevitCopilot.Plugin";
 
     private static readonly TimeSpan RevealTimeout = TimeSpan.FromSeconds(5);
+
+    // Job journal: the argument lists whose items are a call's steps, and the item fields that name a step.
+    private static readonly string[] JournalListKeys = ["items", "operations"];
+    private static readonly string[] JournalStepKeys = ["type", "op", "kind", "category"];
+    private const int MaxJournalSteps = 200;
 
     private readonly ToolRegistry _registry;
     private readonly RevitDispatcher _dispatcher;
@@ -265,15 +273,116 @@ public sealed class PluginPipeHandler : IPipeHandler
         // (crash recovery) records the call under the chat session that made it.
         RevitDispatcher.ExpectedDrawingId = drawingId;
         RevitCopilot.Plugin.Recovery.RecoveryContext.SessionId = owner;
+
+        // The job journal: every call that may change the model is recorded before it runs (queued ahead of the handler's
+        // own Revit work) and when it ends. Never awaited here, so journaling can neither delay nor break the call.
+        var journal = spec.Definition.Risk == ToolRisk.Read ? null : BeginJournal(spec, context, arguments, drawingId, owner, cancellationToken);
         try
         {
-            return await spec.Handler(context, arguments, cancellationToken).ConfigureAwait(false);
+            var result = await spec.Handler(context, arguments, cancellationToken).ConfigureAwait(false);
+            EndJournal(journal, result.Success ? JournalRunStatus.Completed : JournalRunStatus.Failed, result.Success ? null : result.Message);
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            EndJournal(journal, JournalRunStatus.Cancelled, "Stopped by the user (or the AI client went away).");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            EndJournal(journal, JournalRunStatus.Failed, ex.Message);
+            throw;
         }
         finally
         {
             RevitDispatcher.ExpectedDrawingId = null;
             RevitCopilot.Plugin.Recovery.RecoveryContext.SessionId = null;
         }
+    }
+
+    // Starts journaling a model-changing call in Revit's API context (the chat's model, else the active one): its title
+    // (the title argument, else the tool name) and its steps (the "type" / "op" of each item or operation, else the tool
+    // name). Null or a faulted task when it cannot be journaled; never throws.
+    private static JournalStart? BeginJournal(ToolSpec spec, ToolContext context, JsonObject arguments, string? drawingId, string? owner, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var name = spec.Definition.Name;
+            var title = CopilotJson.TryGetString(arguments["title"]) is { Length: > 0 } given && !string.IsNullOrWhiteSpace(given) ? given.Trim() : name;
+            var steps = JournalSteps(name, arguments);
+            var run = context.Dispatcher.InvokeAsync(
+                app =>
+                {
+                    var document = drawingId is null ? app.ActiveUIDocument?.Document : DrawingDirectory.Find(app, drawingId);
+                    if (document is null)
+                    {
+                        return null;
+                    }
+
+                    // The model's newest checkpoint: get_resume_info names it when this call is the one that did not finish.
+                    var checkpoint = CheckpointService.NamesOf(DrawingDirectory.IdOf(document)).FirstOrDefault();
+                    return RecoveryJournal.BeginRun(owner, document, title, steps, checkpoint);
+                },
+                cancellationToken);
+            return new JournalStart(run, steps.Count);
+        }
+        catch (Exception ex)
+        {
+            CopilotLog.Warn($"Job journal: could not start journaling {spec.Definition.Name}", ex);
+            return null;
+        }
+    }
+
+    private static List<string> JournalSteps(string toolName, JsonObject arguments)
+    {
+        foreach (var key in JournalListKeys)
+        {
+            if (arguments[key] is JsonArray { Count: > 0 } list)
+            {
+                return [.. list.Take(MaxJournalSteps).Select(node => node is JsonObject item ? JournalStepName(item) ?? toolName : toolName)];
+            }
+        }
+
+        return [toolName];
+    }
+
+    private static string? JournalStepName(JsonObject item)
+    {
+        foreach (var key in JournalStepKeys)
+        {
+            if (CopilotJson.TryGetString(item[key]) is { Length: > 0 } text && !string.IsNullOrWhiteSpace(text))
+            {
+                return text.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    // Records how the call ended once its start is recorded (a continuation, so the order is kept and nothing waits).
+    private static void EndJournal(JournalStart? journal, JournalRunStatus status, string? reason)
+    {
+        if (journal is null)
+        {
+            return;
+        }
+
+        var steps = journal.Steps;
+        _ = journal.Run.ContinueWith(
+            task =>
+            {
+                if (task.Status == TaskStatus.RanToCompletion && task.Result is { } run)
+                {
+                    run.End(status, status == JournalRunStatus.Completed ? Enumerable.Range(1, steps) : [], reason);
+                }
+                else if (task.Exception is { } error)
+                {
+                    CopilotLog.Info("Job journal: the start of a call was not recorded: " + error.GetBaseException().Message);
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
     }
 
     private static string Label(ToolSpec spec, JsonObject arguments)
@@ -373,4 +482,7 @@ public sealed class PluginPipeHandler : IPipeHandler
             CopilotLog.Warn("The panel could not show a tool call", ex);
         }
     }
+
+    // A call whose start is being journaled: the run (once recorded) and its number of steps.
+    private sealed record JournalStart(Task<JournaledRun?> Run, int Steps);
 }

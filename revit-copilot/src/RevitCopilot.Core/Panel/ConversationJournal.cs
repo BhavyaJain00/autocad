@@ -2,26 +2,27 @@ using System.Text;
 using System.Text.RegularExpressions;
 using RevitCopilot.Core.Agents;
 using RevitCopilot.Core.Interaction;
+using RevitCopilot.Core.Tools;
 
 namespace RevitCopilot.Core.Panel;
 
 /// <summary>A tool call of the current job as the chat saw it.</summary>
 /// <param name="CallId">CLI call id.</param>
-/// <param name="Name">Tool name ("run_commands").</param>
-/// <param name="Arguments">Short argument summary ("title: Outer walls, steps: 5 items").</param>
+/// <param name="Name">Tool name ("create_elements").</param>
+/// <param name="Arguments">Short argument summary ("title: Outer walls, items: 1 item").</param>
 public sealed record JournalCall(string CallId, string Name, string Arguments)
 {
     /// <summary>Null while running, then the outcome.</summary>
     public bool? Success { get; init; }
 
-    /// <summary>Result summary ("Typed 5 commands, created 12 objects").</summary>
+    /// <summary>Result summary ("Created 4 walls").</summary>
     public string? Result { get; init; }
 }
 
 /// <summary>
 /// What a chat session remembers about its conversation and the job in progress, so another provider can take the job
 /// over (AI switching), a manual provider change keeps the context, and a reviewer knows what was asked: the recent user
-/// and assistant messages, the latest Task Progress list, the tool calls of the current job and the last drawing facts.
+/// and assistant messages, the latest Task Progress list, the tool calls of the current job and the last model facts.
 /// Thread-safe; everything is size-capped.
 /// </summary>
 public sealed partial class ConversationJournal
@@ -92,21 +93,21 @@ public sealed partial class ConversationJournal
         }
     }
 
-    /// <summary>Successful drawing calls (run_commands, draw_entities) of the current job.</summary>
+    /// <summary>Successful build calls (<see cref="RevitToolNames.BuildTools"/>: create_elements, add_dimensions ...) of the current job.</summary>
     public int DrawingStages
     {
         get
         {
             lock (_gate)
             {
-                return _calls.Count(c => Drafting.DrawEntitiesTool.IsDrawingCall(c.Name) && c.Success == true);
+                return _calls.Count(c => RevitToolNames.IsBuildCall(c.Name) && c.Success == true);
             }
         }
     }
 
     /// <summary>
-    /// True when the current job drew something and its Task Progress list (updated during the job, at least 3 tasks) has
-    /// nothing pending or in progress: a finished drawing worth an automatic review.
+    /// True when the current job built something and its Task Progress list (updated during the job, at least 3 tasks) has
+    /// nothing pending or in progress: a finished floor or drawing worth an automatic review.
     /// </summary>
     public bool FinishedDrawing
     {
@@ -117,7 +118,7 @@ public sealed partial class ConversationJournal
                 return _planChangedInJob
                     && _plan is { Tasks.Count: >= 3 } plan
                     && plan.Tasks.All(t => t.Status is PlanTaskStatus.Completed or PlanTaskStatus.Skipped or PlanTaskStatus.Failed)
-                    && _calls.Any(c => Drafting.DrawEntitiesTool.IsDrawingCall(c.Name) && c.Success == true);
+                    && _calls.Any(c => RevitToolNames.IsBuildCall(c.Name) && c.Success == true);
             }
         }
     }
@@ -187,7 +188,7 @@ public sealed partial class ConversationJournal
 
                     var call = _calls[index] with { Success = finished.Success, Result = Cut(finished.Success ? finished.Summary : finished.Error ?? finished.Summary, 240) };
                     _calls[index] = call;
-                    if (finished.Success && call.Name is "get_drawing_info")
+                    if (finished.Success && call.Name is RevitToolNames.GetModelInfo)
                     {
                         _drawingFacts = call.Result;
                     }
@@ -214,7 +215,7 @@ public sealed partial class ConversationJournal
 
     /// <summary>
     /// The compact context block for another AI: earlier conversation (approved plan tables are in there), the task list,
-    /// what the current job did so far and the last drawing facts. At most about 9,000 characters.
+    /// what the current job did so far and the last model facts. At most about 9,000 characters.
     /// </summary>
     /// <param name="includeCurrentJob">
     /// Include the current job's tool calls and its messages after the request (a switch in the middle of a job; the
@@ -284,8 +285,8 @@ public sealed partial class ConversationJournal
 
             if (includeCurrentJob && _calls.Count > 0)
             {
-                builder.Append("DONE IN THIS JOB (tool calls, oldest first; run_commands and draw_entities that succeeded are in the drawing):\n");
-                foreach (var call in _calls.Where(c => c.Name is not ("capture_view" or "list_entities" or "get_entity" or "get_sysvars" or "list_layers")).TakeLast(30))
+                builder.Append("DONE IN THIS JOB (tool calls, oldest first; the calls that succeeded are in the model):\n");
+                foreach (var call in _calls.Where(c => !IsLookOnly(c.Name)).TakeLast(30))
                 {
                     builder.Append("- ").Append(call.Name);
                     if (call.Arguments.Length > 0)
@@ -293,7 +294,7 @@ public sealed partial class ConversationJournal
                         builder.Append(" (").Append(call.Arguments).Append(')');
                     }
 
-                    builder.Append(": ").Append(call.Success switch { true => "ok", false => "FAILED", null => "cut off (check the drawing)" });
+                    builder.Append(": ").Append(call.Success switch { true => "ok", false => "FAILED", null => "cut off (check the model)" });
                     if (!string.IsNullOrWhiteSpace(call.Result))
                     {
                         builder.Append(" - ").Append(call.Result);
@@ -307,12 +308,17 @@ public sealed partial class ConversationJournal
 
             if (_drawingFacts is { Length: > 0 } facts)
             {
-                builder.Append("LAST DRAWING FACTS (get_drawing_info): ").Append(facts).Append("\n\n");
+                builder.Append("LAST MODEL FACTS (get_model_info): ").Append(facts).Append("\n\n");
             }
 
             return builder.ToString().TrimEnd();
         }
     }
+
+    // Calls that only look (left out of the job summary).
+    private static bool IsLookOnly(string name) =>
+        name is RevitToolNames.CaptureView or RevitToolNames.ListElements or RevitToolNames.GetElement or RevitToolNames.ListTypes
+            or RevitToolNames.ListViews or RevitToolNames.GetSelection;
 
     private void AddLocked(string role, string text)
     {
@@ -374,7 +380,7 @@ public static class JobHandover
         };
         var builder = new StringBuilder()
             .Append(Marker).Append(" from ").Append(from).Append(" to ").Append(to).Append(" (").Append(why).Append(": ").Append(Short(failure, 200)).Append(").\n")
-            .Append("You are ").Append(to).Append(", continuing the SAME job in the same Revit drawing. Work already done is in the drawing.\n\n")
+            .Append("You are ").Append(to).Append(", continuing the SAME job in the same Revit model. Work already done is in the model.\n\n")
             .Append("ORIGINAL REQUEST: ").Append(journal.Request ?? "(see the conversation)").Append("\n\n");
         var context = journal.DescribeContext(includeCurrentJob: true);
         if (context.Length > 0)
@@ -383,9 +389,9 @@ public static class JobHandover
         }
 
         builder.Append(
-            "WHAT TO DO NOW: call get_drawing_info and capture_view to see the drawing as it is, compare it with the task list, " +
+            "WHAT TO DO NOW: call get_model_info and capture_view to see the model as it is, compare it with the task list, " +
             "call update_plan with the full list (finished stages completed), then continue with the first unfinished stage. " +
-            "The user already approved this job: do not ask again, do not start over and do not redraw finished stages. " +
+            "The user already approved this job: do not ask again, do not start over and do not rebuild finished stages. " +
             "If the last stage looks incomplete, fix it first. Tell the user in one line where you are continuing from.");
         return Fit(builder.ToString());
     }
@@ -403,7 +409,7 @@ public static class JobHandover
             builder.Append(context).Append("\n\n");
         }
 
-        builder.Append("Look at the drawing (get_drawing_info, capture_view), then carry on from the first unfinished stage without redoing finished ones or asking again.");
+        builder.Append("Look at the model (get_model_info, capture_view), then carry on from the first unfinished stage without redoing finished ones or asking again.");
         return Fit(builder.ToString());
     }
 
@@ -442,7 +448,7 @@ public static class JobHandover
 /// <summary>Recognises chat messages that ask for a second-opinion review or for fixing its findings.</summary>
 public static partial class ReviewRequests
 {
-    /// <summary>True for short messages such as "review this plan", "please review the drawing", "second opinion".</summary>
+    /// <summary>True for short messages such as "review this plan", "please review the model", "second opinion".</summary>
     public static bool IsReviewRequest(string? text) =>
         !string.IsNullOrWhiteSpace(text) && text.Length <= 120 && ReviewPattern().IsMatch(text.Trim());
 
@@ -455,7 +461,7 @@ public static partial class ReviewRequests
     {
         var match = ReviewPattern().Match(text.Trim());
         var focus = match.Success ? match.Groups["focus"].Value.Trim(' ', '.', '!', '?') : string.Empty;
-        return focus.Length == 0 || focus is "this" or "it" or "this plan" or "the plan" or "the drawing" or "this drawing" or "my drawing" or "my plan" ? null : focus;
+        return focus.Length == 0 || focus is "this" or "it" or "this plan" or "the plan" or "the drawing" or "this drawing" or "my drawing" or "my plan" or "the model" or "this model" or "my model" ? null : focus;
     }
 
     [GeneratedRegex(@"^(?:(?:please|pls|can you|could you|now)[,\s]+)*(?:(?:do\s+a\s+|give\s+(?:me\s+)?a\s+)?(?:second[-\s]opinion|senior[-\s]architect\s+review)(?:\s+(?:on|of|for))?|(?:review|re-?check|cross-?check)(?:\s+(?:of|on))?)(?<focus>\s+(?:this|the|my|it|that)\b(?:(?!\band\b|\bthen\b)[^\n]){0,50})?[.!?]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

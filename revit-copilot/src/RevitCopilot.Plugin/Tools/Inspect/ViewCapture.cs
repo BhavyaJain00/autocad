@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json.Nodes;
 using Autodesk.Revit.DB;
 using RevitCopilot.Core.Diagnostics;
@@ -57,7 +58,7 @@ public static class ViewCapture
             };
             options.SetViewsAndSheets([view.Id]);
             document.ExportImage(options);
-            var file = FindOutput(folder, options, document, view)
+            var file = FindOutput(folder, document, view)
                 ?? throw new ToolException($"Revit exported nothing for '{view.Name}'. Try another view, or open the view once in Revit and try again.");
             var bytes = File.ReadAllBytes(file);
             if (ToolImage.TryReadPngSize(bytes, out _, out _))
@@ -205,11 +206,11 @@ public static class ViewCapture
         return false;
     }
 
-    private static string? FindOutput(string folder, ImageExportOptions options, Document document, View view)
+    private static string? FindOutput(string folder, Document document, View view)
     {
         try
         {
-            var expected = options.GetFileName(document, view.Id);
+            var expected = ImageExportOptions.GetFileName(document, view.Id);
             if (!string.IsNullOrWhiteSpace(expected))
             {
                 foreach (var candidate in new[] { expected, Path.Combine(folder, expected), expected + ".png", Path.Combine(folder, expected + ".png") })

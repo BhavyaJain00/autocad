@@ -20,7 +20,7 @@ public static class KnowledgeDigest
     private const int MaxStyleCharacters = 800;
     private const int MaxRecipesCharacters = 300;
     private const int MaxLessonsCharacters = 400;
-    private const string MoreRules = "(Not all rules fit here: call recall_knowledge with the subject before drawing it.)\n";
+    private const string MoreRules = "(Not all rules fit here: call recall_knowledge with the subject before building it.)\n";
     private const int MaxLessonTitle = 110;
 
     /// <summary>Reads <paramref name="store"/> and builds the section; never throws (a broken folder gives a short note).</summary>
@@ -44,7 +44,7 @@ public static class KnowledgeDigest
         var text = new StringBuilder();
         text.Append(Heading).Append('\n');
         text.Append("Local knowledge files in ").Append(snapshot.Directory)
-            .Append(" (rules.md, style.md, lessons.md, recipes\\), kept by you with remember_rule, save_recipe, save_lesson and learn_style_from_drawing; the user can open and edit them. ");
+            .Append(" (rules.md, style.md, lessons.md, recipes\\), kept by you with remember_rule, save_recipe, save_lesson and learn_style_from_model; the user can open and edit them. ");
         if (snapshot.IsEmpty)
         {
             text.Append("Nothing learned yet.");

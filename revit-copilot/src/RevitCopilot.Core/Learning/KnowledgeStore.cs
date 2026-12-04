@@ -17,7 +17,7 @@ public sealed record KnowledgeWrite(string Message, IReadOnlyList<string> Replac
 /// <param name="Title">Recipe name ("Dog-legged stair").</param>
 /// <param name="Description">What it draws and what the numbers mean.</param>
 /// <param name="Date">Saved on (yyyy-MM-dd), if known.</param>
-/// <param name="Steps">The run_commands steps (JSON array text).</param>
+/// <param name="Steps">The steps that worked: tool calls {tool, arguments, note} (JSON array text).</param>
 /// <param name="Notes">Optional notes.</param>
 public sealed record KnowledgeRecipe(string Slug, string Title, string Description, string? Date, string Steps, string? Notes);
 
@@ -98,8 +98,8 @@ public sealed class KnowledgeStore
 
     private static readonly string[] StyleIntro =
     [
-        "How your drawings look (layers and colours, text, dimensions, walls, doors, windows, stairs). Written by \"Learn my style",
-        "from this drawing\" (the learn_style_from_drawing tool) and by you; the AI follows it when it draws. Learning again replaces",
+        "How your models look (wall types, doors, windows, levels, text, dimensions, views, sheets). Written by \"Learn my style",
+        "from this model\" (the learn_style_from_model tool) and by you; the AI follows it when it models. Learning again replaces",
         "the learned sections; the \"## My notes\" section is yours and is never overwritten.",
     ];
 
@@ -234,7 +234,7 @@ public sealed class KnowledgeStore
     /// </summary>
     /// <param name="name">Recipe name ("Dog-legged stair").</param>
     /// <param name="description">What it draws, when to use it and what the numbers mean.</param>
-    /// <param name="steps">The run_commands steps that worked (array of {command, inputs, note}).</param>
+    /// <param name="steps">The steps that worked (array of tool calls {tool, arguments, note}).</param>
     /// <param name="notes">Optional notes (pitfalls, variations).</param>
     public KnowledgeWrite SaveRecipe(string name, string description, JsonArray steps, string? notes)
     {
@@ -338,7 +338,7 @@ public sealed class KnowledgeStore
             document.RemoveEmptySections();
             WriteAtomically(StylePath, document.Render());
             var message = updated.Count == 0
-                ? "Nothing to learn: the drawing has no layers, text, dimensions, walls or blocks to take a style from."
+                ? "Nothing to learn: the model has no walls, doors, windows, levels, text or dimensions to take a style from."
                 : $"style.md updated ({string.Join(", ", updated)})" + (trimmed > 0 ? $"; {trimmed} line(s) left out to keep it small." : ".");
             return new KnowledgeWrite(message, updated, [], StylePath);
         });
@@ -658,7 +658,7 @@ public sealed class KnowledgeStore
             builder.Append(description).Append("\r\n\r\n");
         }
 
-        builder.Append("Saved ").Append(date).Append(". These are run_commands steps that worked; adapt the coordinates to the new drawing.\r\n\r\n");
+        builder.Append("Saved ").Append(date).Append(". These are tool calls that worked; adapt the points and sizes to the new model.\r\n\r\n");
         builder.Append("## Steps\r\n\r\n```json\r\n").Append(stepsJson.Replace("\n", "\r\n", StringComparison.Ordinal)).Append("\r\n```\r\n");
         if (notes is not null)
         {

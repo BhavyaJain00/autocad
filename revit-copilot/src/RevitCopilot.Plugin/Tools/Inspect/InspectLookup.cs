@@ -13,6 +13,24 @@ namespace RevitCopilot.Plugin.Tools.Inspect;
 public static class InspectLookup
 {
     /// <summary>
+    /// The chat's model: the drawing <paramref name="drawingId"/> (read from <see cref="RevitDispatcher.ExpectedDrawingId"/>
+    /// on the calling thread, before posting: dispatcher items do not carry the caller's async-local values) or, when
+    /// null, the active model. API context only.
+    /// </summary>
+    /// <exception cref="ToolException">The chat's model was closed, or no model is open.</exception>
+    public static Document ChatDocument(UIApplication app, string? drawingId)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        if (drawingId is not null)
+        {
+            return DrawingDirectory.Find(app, drawingId)
+                ?? throw new ToolException("The Revit model this chat works on was closed. Tell the user; they can reopen it and start a new chat tab on it.");
+        }
+
+        return RevitDispatcher.RequireDocument(app);
+    }
+
+    /// <summary>
     /// The view named by <paramref name="spec"/> in <paramref name="document"/>; null or "active" = the model's active view.
     /// </summary>
     /// <exception cref="DrawingNotActiveException">"active" was asked while another model is the active one.</exception>

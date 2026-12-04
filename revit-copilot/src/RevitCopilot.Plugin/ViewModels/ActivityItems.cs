@@ -40,26 +40,26 @@ public enum ActivityKind
     /// <summary>run_commands: the call's own title and one line per Revit command the AI typed.</summary>
     Commands,
 
-    /// <summary>capture_view: "Looked at the drawing" (with the picture when it reached the panel).</summary>
+    /// <summary>capture_view: "Looked at the model" (with the picture when it reached the panel).</summary>
     Look,
 }
 
 /// <summary>
-/// Receives the Revit tool calls the plug-in runs for the AI, with their full arguments and results, so the panel can
-/// show what was typed (each run_commands command with its inputs and how it ended), what changed (created / erased
-/// objects, warnings) and what the AI looked at (the capture_view picture). The CLIs only stream short summaries of the
-/// arguments and results (ToolCallStarted.Summary, ToolCallFinished.Summary), so these details can only come from the
-/// plug-in. Implemented by <see cref="ChatViewModel"/>; call it from any thread: it returns at once and never throws.
+/// Receives the Revit tool calls the add-in runs for the AI, with their full arguments and results, so the panel can
+/// show what is being built ("Created 4 walls" with the call's title), what changed (created / changed / deleted
+/// elements, Revit's warnings) and what the AI looked at (the capture_view picture). The CLIs only stream short summaries
+/// of the arguments and results (ToolCallStarted.Summary, ToolCallFinished.Summary), so these details can only come from
+/// the add-in. Implemented by <see cref="ChatViewModel"/>; call it from any thread: it returns at once and never throws.
 /// Calls made while no panel turn is running (other MCP clients) are ignored.
 /// </summary>
 public interface IToolActivitySink
 {
-    /// <summary>An Revit tool call is about to run.</summary>
-    /// <param name="toolName">Bare tool name ("run_commands").</param>
+    /// <summary>A Revit tool call is about to run.</summary>
+    /// <param name="toolName">Bare tool name ("create_elements").</param>
     /// <param name="arguments">The call's arguments as received (the panel keeps its own copy).</param>
     void OnToolCallStarting(string toolName, JsonObject? arguments);
 
-    /// <summary>An Revit tool call finished (also when it failed or was rejected).</summary>
+    /// <summary>A Revit tool call finished (also when it failed or was rejected).</summary>
     /// <param name="toolName">Bare tool name.</param>
     /// <param name="arguments">The call's arguments (they pair the result with its start).</param>
     /// <param name="result">The result returned to the AI, images included.</param>
@@ -407,7 +407,6 @@ public sealed class ToolActivityItem : ObservableObject
     private TimeSpan? _duration;
     private string? _callTitle;
     private int? _declaredStepCount;
-    private int? _drawItemCount;
     private IReadOnlyList<CommandStepItem> _steps = [];
     private string? _outcomeText;
     private string? _learningMessage;
@@ -435,6 +434,11 @@ public sealed class ToolActivityItem : ObservableObject
             _callTitle = title;
             _declaredStepCount = count;
         }
+        else if (RevitToolNames.IsBuildCall(name) && RunCommandsSummary.TryParse(summary, out var buildTitle, out _))
+        {
+            // "title: Outer walls, level: GROUND FLOOR, items: 1 item": the call's own title until the add-in reports it.
+            _callTitle = buildTitle;
+        }
 
         _startedUtc = DateTime.UtcNow;
         ToggleCommand = new RelayCommand(() => IsExpanded = !IsExpanded, () => HasDetails);
@@ -444,37 +448,39 @@ public sealed class ToolActivityItem : ObservableObject
     /// <summary>CLI tool-call id.</summary>
     public string CallId { get; }
 
-    /// <summary>Bare tool name ("run_commands").</summary>
+    /// <summary>Bare tool name ("create_elements").</summary>
     public string Name { get; }
 
     /// <summary>What the row shows for this tool.</summary>
     public ActivityKind Kind { get; }
 
     /// <summary>
-    /// Row title: the call's own title for run_commands and draw_entities ("Outer walls"), "Looked at the drawing" for
-    /// capture_view, otherwise a readable tool name ("Listed layers").
+    /// Row title: what the call does, from its arguments once the add-in reported them ("Creating walls" while it runs,
+    /// "Created 4 walls" when done, "Tagged rooms, doors and windows", "Looked at FRONT ELEVATION"), else a readable tool
+    /// title ("Listed views and sheets"); the CLIs' web tools show their query or site.
     /// </summary>
     public string Title => Kind == ActivityKind.Commands
         ? _callTitle ?? "Revit commands"
-        : IsDrawEntities && _callTitle is { } drawTitle
-            ? drawTitle
-            : ToolActivityText.WebTitle(Name, Summary, State) ?? ToolActivityText.Title(Name, State);
+        : ToolActivityText.WebTitle(Name, Summary, State) ?? ToolActivityText.Title(Name, State, Arguments);
 
     /// <summary>
-    /// Muted text after the title: "3 commands" for run_commands, "42 objects" for draw_entities, nothing for
-    /// capture_view, else the argument summary.
+    /// Muted text after the title: the call's own title for build calls ("Outer walls"), nothing for capture_view and
+    /// web tools, else the argument summary.
     /// </summary>
     public string SubtitleText => Kind switch
     {
         ActivityKind.Commands => StepCountText ?? string.Empty,
         ActivityKind.Look => string.Empty,
         _ when ToolActivityText.IsWebTool(Name) => string.Empty,
-        _ when IsDrawEntities && _drawItemCount is { } items => items == 1 ? "1 object" : string.Create(CultureInfo.InvariantCulture, $"{items} objects"),
+        _ when IsBuild => _callTitle ?? Summary,
         _ => Summary,
     };
 
-    /// <summary>True for a draw_entities row (new objects created directly, one undo step like a run_commands row).</summary>
-    public bool IsDrawEntities => string.Equals(Name, DrawEntitiesTool.Name, StringComparison.Ordinal);
+    /// <summary>True for a call that builds a stage of the model (create_elements, add_dimensions, create_views ...).</summary>
+    public bool IsBuild => RevitToolNames.IsBuildCall(Name);
+
+    /// <summary>The call's own title ("Outer walls"), from its arguments or the CLI's summary; null when it has none.</summary>
+    public string? CallTitle => _callTitle;
 
     /// <summary>"1 command" / "4 commands" for run_commands (null when the count is not known).</summary>
     public string? StepCountText
@@ -643,8 +649,8 @@ public sealed class ToolActivityItem : ObservableObject
     public bool HasPicture => Picture is not null;
 
     /// <summary>
-    /// "Checkpoint 'before Outer walls' saved first (restore_checkpoint goes back)": the checkpoint run_commands created
-    /// before typing (from its report), or null.
+    /// "Checkpoint 'before Outer walls' saved first (the AI can go back to it)": the checkpoint a call reported it made
+    /// before changing the model, or null.
     /// </summary>
     public string? CheckpointText => _checkpoint is null ? null : $"Checkpoint '{_checkpoint}' saved first (the AI can go back to it).";
 
@@ -748,7 +754,10 @@ public sealed class ToolActivityItem : ObservableObject
         }
     }
 
-    /// <summary>Shows the call's full arguments reported by the plug-in (run_commands: its title and commands).</summary>
+    /// <summary>
+    /// Shows the call's full arguments reported by the add-in: the row title then says what is built ("Creating walls"),
+    /// the subtitle the call's own title ("Outer walls").
+    /// </summary>
     public void ApplyArguments(JsonObject? arguments)
     {
         Arguments = arguments;
@@ -762,18 +771,20 @@ public sealed class ToolActivityItem : ObservableObject
 
             _steps = RunCommandsArguments.Steps(arguments);
             OnPropertiesChanged(nameof(Title), nameof(Steps), nameof(HasSteps), nameof(VisibleSteps), nameof(HasHiddenSteps), nameof(MoreStepsText), nameof(StepCountText), nameof(SubtitleText));
+            return;
         }
-        else if (IsDrawEntities)
+
+        if (IsBuild)
         {
             _callTitle = RunCommandsArguments.Title(arguments) ?? _callTitle;
-            _drawItemCount = arguments?["items"] is JsonArray items ? items.Count : _drawItemCount;
-            OnPropertiesChanged(nameof(Title), nameof(SubtitleText));
         }
+
+        OnPropertiesChanged(nameof(Title), nameof(SubtitleText), nameof(CallTitle));
     }
 
     /// <summary>
-    /// Shows the result reported by the plug-in: for run_commands how each command ended (from its
-    /// <see cref="RunCommandsReport"/>), the created / changed / erased counts, warnings, and capture_view's picture.
+    /// Shows the result reported by the add-in: the created / changed / deleted counts, Revit's warnings, the checkpoint
+    /// made first, capture_view's picture and export_view_png's file.
     /// </summary>
     public void ApplyResult(ToolResult result)
     {
@@ -808,9 +819,15 @@ public sealed class ToolActivityItem : ObservableObject
             OutcomeText = ToolActivityText.Outcome(result);
         }
 
-        if (result.Success && string.Equals(Name, ExportViewPngTool, StringComparison.Ordinal))
+        if (result.Success && string.Equals(Name, RevitToolNames.ExportViewPng, StringComparison.Ordinal))
         {
             ExportFile = ExportedFile(result.Data);
+        }
+
+        if (report is null && CheckpointOf(result.Data) is { } checkpoint && !string.Equals(_checkpoint, checkpoint, StringComparison.Ordinal))
+        {
+            _checkpoint = checkpoint;
+            OnPropertiesChanged(nameof(CheckpointText), nameof(HasCheckpoint));
         }
 
         warnings.AddRange(result.Warnings);
@@ -830,8 +847,25 @@ public sealed class ToolActivityItem : ObservableObject
     /// <summary>The picture as the tool returned it (the web panel loads these bytes), or null.</summary>
     public ToolImage? PictureImage { get; private set; }
 
-    // export_view_png (RevitCopilot.Core.Presentation.PresentationToolDefinitions.ExportViewPng).
-    private const string ExportViewPngTool = "export_view_png";
+    // A checkpoint a call made before changing the model: data.checkpoint as text, or as { name } (null otherwise).
+    private static string? CheckpointOf(JsonNode? data)
+    {
+        try
+        {
+            var node = data is JsonObject json ? json["checkpoint"] : null;
+            var text = node switch
+            {
+                JsonValue value when value.TryGetValue<string>(out var name) => name,
+                JsonObject checkpoint when checkpoint["name"] is JsonValue name && name.TryGetValue<string>(out var named) => named,
+                _ => null,
+            };
+            return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     private static string? ExportedFile(JsonNode? data)
     {
@@ -929,33 +963,113 @@ public sealed class ActivityGroupItem : ChatItem
 /// <summary>Titles and outcome texts of "CAD activity" rows.</summary>
 public static partial class ToolActivityText
 {
-    /// <summary>Name of the tool that returns a picture of the drawing view.</summary>
-    public const string CaptureView = "capture_view";
+    /// <summary>Name of the tool that returns a picture of a view.</summary>
+    public const string CaptureView = RevitToolNames.CaptureView;
 
     // (running, done, plain) titles of the Revit tools; plain is used for failed or stopped calls.
     private static readonly Dictionary<string, (string Running, string Done, string Plain)> Titles = new(StringComparer.Ordinal)
     {
-        [CaptureView] = ("Looking at the drawing", "Looked at the drawing", "Look at the drawing"),
-        ["get_drawing_info"] = ("Reading the drawing info", "Read the drawing info", "Read the drawing info"),
-        ["list_layers"] = ("Listing layers", "Listed layers", "List layers"),
-        ["list_entities"] = ("Listing objects", "Listed objects", "List objects"),
-        ["get_entity"] = ("Reading an object", "Read an object", "Read an object"),
-        ["get_sysvars"] = ("Reading system variables", "Read system variables", "Read system variables"),
-        [DrawEntitiesTool.Name] = ("Drawing objects", "Drew objects", "Draw objects"),
-        [DraftingTools.CancelCommand] = ("Pressing Esc", "Cancelled the active command", "Cancel the active command"),
-        [DraftingTools.Undo] = ("Undoing", "Undid the last drawing step", "Undo"),
+        [CaptureView] = ("Looking at the model", "Looked at the model", "Look at the model"),
+        [RevitToolNames.GetModelInfo] = ("Reading the model info", "Read the model info", "Read the model info"),
+        [RevitToolNames.ListElements] = ("Listing elements", "Listed elements", "List elements"),
+        [RevitToolNames.GetElement] = ("Reading an element", "Read an element", "Read an element"),
+        [RevitToolNames.ListTypes] = ("Listing types", "Listed types", "List types"),
+        [RevitToolNames.ListViews] = ("Listing views and sheets", "Listed views and sheets", "List views and sheets"),
+        ["pick_point"] = ("Waiting for your click in Revit", "Got your click", "Ask you to click a point"),
+        [RevitToolNames.GetSelection] = ("Reading your selection", "Read your selection", "Read your selection"),
+        ["select_elements"] = ("Selecting elements to show you", "Selected elements to show you", "Select elements to show you"),
+        [RevitToolNames.CreateElements] = ("Creating elements", "Created elements", "Create elements"),
+        [RevitToolNames.ModifyElements] = ("Changing elements", "Changed elements", "Change elements"),
+        [RevitToolNames.SetParameters] = ("Setting parameters", "Set parameters", "Set parameters"),
+        [RevitToolNames.CreateTypes] = ("Creating types", "Created types", "Create types"),
+        [RevitToolNames.DeleteElements] = ("Deleting elements", "Deleted elements", "Delete elements"),
+        [RevitToolNames.Undo] = ("Undoing", "Undid the last step", "Undo"),
+        ["create_checkpoint"] = ("Saving a checkpoint", "Saved a checkpoint", "Save a checkpoint"),
+        ["list_checkpoints"] = ("Listing checkpoints", "Listed checkpoints", "List checkpoints"),
+        ["restore_checkpoint"] = ("Going back to a checkpoint", "Went back to a checkpoint", "Go back to a checkpoint"),
+        ["get_resume_info"] = ("Checking the unfinished job", "Checked the unfinished job", "Check the unfinished job"),
+        [RevitToolNames.CreateViews] = ("Creating views", "Created views", "Create views"),
+        ["set_active_view"] = ("Opening a view", "Opened the view", "Open a view"),
+        [RevitToolNames.SetViewProperties] = ("Setting up the view", "Set up the view", "Set up the view"),
+        [RevitToolNames.AddDimensions] = ("Adding dimensions", "Added dimensions", "Add dimensions"),
+        [RevitToolNames.TagElements] = ("Tagging elements", "Tagged elements", "Tag elements"),
+        [RevitToolNames.CreateSheets] = ("Creating sheets", "Created sheets", "Create sheets"),
+        ["plan_drawing_set"] = ("Planning the drawing set", "Planned the drawing set", "Plan the drawing set"),
+        [RevitToolNames.CreateDrawingSet] = ("Creating the drawing set", "Created the drawing set", "Create the drawing set"),
+        [RevitToolNames.ExportPdf] = ("Exporting the PDF", "Exported the PDF", "Export the PDF"),
+        ["validate_plan"] = ("Checking the plan", "Checked the plan", "Check the plan"),
+        ["check_model"] = ("Checking the model against the plan", "Checked the model against the plan", "Check the model against the plan"),
+        [RevitToolNames.SetupProject] = ("Setting up the project", "Set up the project", "Set up the project"),
+        [RevitToolNames.LoadFamily] = ("Loading a family", "Loaded a family", "Load a family"),
+        [RevitToolNames.PlaceServicesLegend] = ("Placing the services legend", "Placed the services legend", "Place the services legend"),
+        [RevitToolNames.SetPresentationStyle] = ("Styling the presentation view", "Styled the presentation view", "Style the presentation view"),
+        [RevitToolNames.ExportViewPng] = ("Exporting a picture", "Exported a picture", "Export a picture"),
         ["revit_status"] = ("Checking the Revit connection", "Checked the Revit connection", "Check the Revit connection"),
         [KnowledgeTools.RecallKnowledge] = ("Checking what I've learned", "Checked what I've learned", "Check what I've learned"),
         [KnowledgeTools.RememberRule] = ("Remembering your rule", "Remembered your rule", "Remember your rule"),
         [KnowledgeTools.SaveRecipe] = ("Saving a recipe", "Saved a recipe", "Save a recipe"),
         [KnowledgeTools.SaveLesson] = ("Saving a lesson", "Saved a lesson", "Save a lesson"),
         [KnowledgeTools.Forget] = ("Forgetting an item", "Forgot an item", "Forget an item"),
-        [KnowledgeTools.LearnStyleFromDrawing] = ("Learning your style from this drawing", "Learned your style from this drawing", "Learn your style from this drawing"),
+        [KnowledgeTools.LearnStyleFromModel] = ("Learning your style from this model", "Learned your style from this model", "Learn your style from this model"),
         [KnowledgeTools.ListRecordings] = ("Looking for your recordings", "Looked at your recordings", "Look at your recordings"),
         [KnowledgeTools.ReadRecording] = ("Reading your recording", "Read your recording", "Read your recording"),
-        ["pick_point"] = ("Waiting for your click in the drawing", "Got your click", "Ask you to click a point"),
-        ["get_selection"] = ("Reading your selection", "Read your selection", "Read your selection"),
-        ["select_objects"] = ("Selecting objects to show you", "Selected objects to show you", "Select objects to show you"),
+    };
+
+    // create_elements item type -> (one, many).
+    private static readonly Dictionary<string, (string One, string Many)> ElementNouns = new(StringComparer.Ordinal)
+    {
+        ["level"] = ("level", "levels"),
+        ["grid"] = ("grid line", "grid lines"),
+        ["wall"] = ("wall", "walls"),
+        ["walls"] = ("wall", "walls"),
+        ["floor"] = ("floor", "floors"),
+        ["ceiling"] = ("ceiling", "ceilings"),
+        ["roof"] = ("roof", "roofs"),
+        ["door"] = ("door", "doors"),
+        ["window"] = ("window", "windows"),
+        ["opening"] = ("opening", "openings"),
+        ["room"] = ("room", "rooms"),
+        ["room_separator"] = ("room separation line", "room separation lines"),
+        ["column"] = ("column", "columns"),
+        ["beam"] = ("beam", "beams"),
+        ["stair"] = ("stair", "stairs"),
+        ["component"] = ("component", "components"),
+        ["model_line"] = ("model line", "model lines"),
+        ["detail_line"] = ("detail line", "detail lines"),
+        ["text_note"] = ("text note", "text notes"),
+    };
+
+    // create_views kind -> (one, many).
+    private static readonly Dictionary<string, (string One, string Many)> ViewNouns = new(StringComparer.Ordinal)
+    {
+        ["floor_plan"] = ("floor plan", "floor plans"),
+        ["plan"] = ("floor plan", "floor plans"),
+        ["ceiling_plan"] = ("ceiling plan", "ceiling plans"),
+        ["site_plan"] = ("site plan", "site plans"),
+        ["area_plan"] = ("area plan", "area plans"),
+        ["elevation"] = ("elevation", "elevations"),
+        ["section"] = ("section", "sections"),
+        ["callout"] = ("callout", "callouts"),
+        ["3d"] = ("3D view", "3D views"),
+        ["drafting"] = ("drafting view", "drafting views"),
+        ["legend"] = ("legend", "legends"),
+        ["schedule"] = ("schedule", "schedules"),
+        ["layout"] = ("layout plan", "layout plans"),
+    };
+
+    // modify_elements op -> (running, done, plain) verbs.
+    private static readonly Dictionary<string, (string Running, string Done, string Plain)> ModifyVerbs = new(StringComparer.Ordinal)
+    {
+        ["move"] = ("Moving", "Moved", "Move"),
+        ["copy"] = ("Copying", "Copied", "Copy"),
+        ["rotate"] = ("Rotating", "Rotated", "Rotate"),
+        ["mirror"] = ("Mirroring", "Mirrored", "Mirror"),
+        ["change_type"] = ("Changing the type of", "Changed the type of", "Change the type of"),
+        ["flip_hand"] = ("Flipping", "Flipped", "Flip"),
+        ["flip_facing"] = ("Flipping", "Flipped", "Flip"),
+        ["join"] = ("Joining", "Joined", "Join"),
+        ["unjoin"] = ("Unjoining", "Unjoined", "Unjoin"),
+        ["attach_top"] = ("Attaching the top of", "Attached the top of", "Attach the top of"),
     };
 
     /// <summary>The CLIs' web search tools (Claude Code, Codex, Gemini CLI).</summary>
@@ -1038,7 +1152,7 @@ public static partial class ToolActivityText
 
     /// <summary>True for the learning tools (their result message is shown under the row).</summary>
     public static bool IsLearning(string name) => name is KnowledgeTools.RecallKnowledge or KnowledgeTools.RememberRule
-        or KnowledgeTools.SaveRecipe or KnowledgeTools.SaveLesson or KnowledgeTools.Forget or KnowledgeTools.LearnStyleFromDrawing
+        or KnowledgeTools.SaveRecipe or KnowledgeTools.SaveLesson or KnowledgeTools.Forget or KnowledgeTools.LearnStyleFromModel
         or KnowledgeTools.ListRecordings or KnowledgeTools.ReadRecording;
 
     /// <summary>The row kind for a tool.</summary>
@@ -1049,7 +1163,36 @@ public static partial class ToolActivityText
         _ => ActivityKind.Other,
     };
 
-    /// <summary>Readable title of a tool call in a state ("Looking at the drawing" / "Looked at the drawing").</summary>
+    /// <summary>True when the tool has its own panel title (a Revit, bridge or learning tool).</summary>
+    public static bool IsKnown(string name) => name is not null && Titles.ContainsKey(name);
+
+    /// <summary>
+    /// Title of a tool call from its arguments when they say more than the tool's name: "Creating walls" / "Created 4
+    /// walls" (create_elements items), "Created 4 elevations" (create_views), "Added 6 dimension strings", "Tagged rooms,
+    /// doors and windows", "Moved 3 elements", "Deleted 2 elements", "Listed walls", "Looked at FRONT ELEVATION"; else
+    /// <see cref="Title(string, ActivityState)"/>.
+    /// </summary>
+    public static string Title(string name, ActivityState state, JsonObject? arguments)
+    {
+        if (arguments is not null)
+        {
+            try
+            {
+                if (ArgumentTitle(name, state, arguments) is { } title)
+                {
+                    return title;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // Arguments of an unexpected shape: the plain title.
+            }
+        }
+
+        return Title(name, state);
+    }
+
+    /// <summary>Readable title of a tool call in a state ("Looking at the model" / "Looked at the model").</summary>
     public static string Title(string name, ActivityState state)
     {
         if (!Titles.TryGetValue(name, out var titles))
@@ -1072,7 +1215,7 @@ public static partial class ToolActivityText
         return Outcome(result.CreatedIds.Count, result.ModifiedIds.Count, result.DeletedIds.Count);
     }
 
-    /// <summary>"4 created · 2 changed · 1 erased" (zero counts left out), or null when nothing changed.</summary>
+    /// <summary>"4 created · 2 changed · 1 deleted" (zero counts left out), or null when nothing changed.</summary>
     public static string? Outcome(int created, int modified, int erased)
     {
         var parts = new List<string>(3);
@@ -1088,10 +1231,206 @@ public static partial class ToolActivityText
 
         if (erased > 0)
         {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{erased} erased"));
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{erased} deleted"));
         }
 
         return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    private static string? ArgumentTitle(string name, ActivityState state, JsonObject arguments)
+    {
+        switch (name)
+        {
+            case RevitToolNames.CreateElements:
+                return CountedTitle(state, ("Creating", "Created", "Create"), ElementsOf(arguments["items"] as JsonArray));
+            case RevitToolNames.CreateViews:
+                return CountedTitle(state, ("Creating", "Created", "Create"), ViewsOf(arguments["items"] as JsonArray));
+            case RevitToolNames.CreateSheets:
+                return CountedTitle(state, ("Creating", "Created", "Create"), Counted(arguments["sheets"] as JsonArray, ("sheet", "sheets")));
+            case RevitToolNames.CreateTypes:
+                return CountedTitle(state, ("Creating", "Created", "Create"), Counted(arguments["items"] as JsonArray, ("type", "types")));
+            case RevitToolNames.AddDimensions:
+                return CountedTitle(state, ("Adding", "Added", "Add"), Counted(arguments["items"] as JsonArray, ("dimension string", "dimension strings")));
+            case RevitToolNames.SetParameters:
+                return Counted(arguments["items"] as JsonArray, ("element", "elements")) is { } changed
+                    ? Verb(state, ("Setting parameters of", "Set parameters of", "Set parameters of")) + " " + CountText(changed)
+                    : null;
+            case RevitToolNames.DeleteElements:
+                return Counted(arguments["ids"] as JsonArray, ("element", "elements")) is { } deleted
+                    ? Verb(state, ("Deleting", "Deleted", "Delete")) + " " + CountText(deleted)
+                    : null;
+            case RevitToolNames.ModifyElements:
+                return ModifyTitle(state, arguments["operations"] as JsonArray);
+            case RevitToolNames.TagElements:
+                return Words(arguments["categories"] as JsonArray) is { } categories
+                    ? Verb(state, ("Tagging", "Tagged", "Tag")) + " " + categories
+                    : null;
+            case RevitToolNames.ListElements:
+                return Category(arguments["category"]) is { } listed
+                    ? Verb(state, ("Listing", "Listed", "List")) + " " + listed
+                    : null;
+            case RevitToolNames.ListTypes:
+                return Category(arguments["category"]) is { } typed
+                    ? Verb(state, ("Listing", "Listed", "List")) + " " + Singular(typed) + " types"
+                    : null;
+            case RevitToolNames.Undo:
+                return arguments["count"] is JsonValue undo && undo.TryGetValue<int>(out var steps) && steps > 1
+                    ? Verb(state, ("Undoing the last", "Undid the last", "Undo the last")) + string.Create(CultureInfo.InvariantCulture, $" {steps} steps")
+                    : null;
+            case CaptureView:
+                return ViewName(arguments["view"]) is { } view
+                    ? Verb(state, ("Looking at", "Looked at", "Look at")) + " " + view
+                    : null;
+            default:
+                return null;
+        }
+    }
+
+    private static string Verb(ActivityState state, (string Running, string Done, string Plain) verbs) => state switch
+    {
+        ActivityState.Running => verbs.Running,
+        ActivityState.Succeeded => verbs.Done,
+        _ => verbs.Plain,
+    };
+
+    // "Creating walls" / "Creating a wall" while running, "Created 4 walls" when done, "Create walls" otherwise.
+    private static string? CountedTitle(ActivityState state, (string Running, string Done, string Plain) verbs, (int Count, string One, string Many)? what)
+    {
+        if (what is not { } counted)
+        {
+            return null;
+        }
+
+        return state == ActivityState.Succeeded
+            ? verbs.Done + " " + CountText(counted)
+            : Verb(state, verbs) + " " + (counted.Count == 1 ? Article(counted.One) : counted.Many);
+    }
+
+    private static string CountText((int Count, string One, string Many) counted) =>
+        string.Create(CultureInfo.InvariantCulture, $"{counted.Count} {(counted.Count == 1 ? counted.One : counted.Many)}");
+
+    private static string Article(string noun) =>
+        ("aeiou".Contains(char.ToLowerInvariant(noun[0]), StringComparison.Ordinal) ? "an " : "a ") + noun;
+
+    private static (int Count, string One, string Many)? Counted(JsonArray? items, (string One, string Many) noun) =>
+        items is { Count: > 0 } ? (items.Count, noun.One, noun.Many) : null;
+
+    // What create_elements makes: one noun ("4 walls"), two ("3 doors and windows"), or "elements".
+    private static (int Count, string One, string Many)? ElementsOf(JsonArray? items)
+    {
+        if (items is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var count = 0;
+        var nouns = new List<(string One, string Many)>();
+        foreach (var item in items.OfType<JsonObject>())
+        {
+            var type = CopilotJson.TryGetString(item["type"])?.Trim().ToLowerInvariant() ?? string.Empty;
+            var noun = ElementNouns.TryGetValue(type, out var known) ? known : ("element", "elements");
+            if (!nouns.Contains(noun))
+            {
+                nouns.Add(noun);
+            }
+
+            count += type == "walls" && item["points"] is JsonArray points && points.Count >= 2
+                ? points.Count - 1 + (item["closed"] is JsonValue closed && closed.TryGetValue<bool>(out var isClosed) && isClosed && points.Count > 2 ? 1 : 0)
+                : 1;
+        }
+
+        return nouns.Count switch
+        {
+            0 => null,
+            1 => (count, nouns[0].One, nouns[0].Many),
+            2 => (count, nouns[0].Many + " and " + nouns[1].Many, nouns[0].Many + " and " + nouns[1].Many),
+            _ => (count, "element", "elements"),
+        };
+    }
+
+    // What create_views makes: "4 elevations" (an elevation item with direction all makes four), "2 views".
+    private static (int Count, string One, string Many)? ViewsOf(JsonArray? items)
+    {
+        if (items is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var count = 0;
+        var nouns = new List<(string One, string Many)>();
+        foreach (var item in items.OfType<JsonObject>())
+        {
+            var kind = (CopilotJson.TryGetString(item["kind"]) ?? string.Empty).Trim().ToLowerInvariant().Replace(' ', '_');
+            var noun = ViewNouns.TryGetValue(kind, out var known) ? known : ("view", "views");
+            if (!nouns.Contains(noun))
+            {
+                nouns.Add(noun);
+            }
+
+            var direction = CopilotJson.TryGetString(item["direction"])?.Trim().ToLowerInvariant();
+            count += kind == "elevation" && direction is null or "all" ? 4 : 1;
+        }
+
+        return nouns.Count == 1 ? (count, nouns[0].One, nouns[0].Many) : (count, "view", "views");
+    }
+
+    private static string? ModifyTitle(ActivityState state, JsonArray? operations)
+    {
+        if (operations is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var ops = operations.OfType<JsonObject>().Select(o => (CopilotJson.TryGetString(o["op"]) ?? string.Empty).Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToList();
+        var ids = operations.OfType<JsonObject>().Sum(o => o["ids"] is JsonArray list ? list.Count : 0);
+        var what = ids == 0 ? "elements" : string.Create(CultureInfo.InvariantCulture, $"{ids} {(ids == 1 ? "element" : "elements")}");
+        return ops.Count == 1 && ModifyVerbs.TryGetValue(ops[0], out var verbs)
+            ? Verb(state, verbs) + " " + what
+            : Verb(state, ("Changing", "Changed", "Change")) + " " + what;
+    }
+
+    // "rooms, doors and windows" from ["rooms", "doors", "windows"].
+    private static string? Words(JsonArray? values)
+    {
+        var words = values?.Select(v => Category(v)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        return words switch
+        {
+            null or { Count: 0 } => null,
+            { Count: 1 } => words[0],
+            _ => string.Join(", ", words.Take(words.Count - 1)) + " and " + words[^1],
+        };
+    }
+
+    // "walls" from "Walls" / "OST_Walls" / "walls"; "room separation lines" from "room_separation_lines".
+    private static string? Category(JsonNode? node)
+    {
+        var text = CopilotJson.TryGetString(node)?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 40)
+        {
+            return null;
+        }
+
+        if (text.StartsWith("OST_", StringComparison.OrdinalIgnoreCase))
+        {
+            text = text[4..];
+        }
+
+        return text.Replace('_', ' ').ToLowerInvariant();
+    }
+
+    private static string Singular(string plural) => plural switch
+    {
+        _ when plural.EndsWith("ies", StringComparison.Ordinal) => plural[..^3] + "y",
+        _ when plural.EndsWith("ss", StringComparison.Ordinal) => plural,
+        _ when plural.EndsWith('s') => plural[..^1],
+        _ => plural,
+    };
+
+    // A view given by name ("FRONT ELEVATION"); ids and long texts give null.
+    private static string? ViewName(JsonNode? node)
+    {
+        var text = CopilotJson.TryGetString(node)?.Trim();
+        return string.IsNullOrEmpty(text) || text.Length > 48 || text.All(char.IsDigit) ? null : text;
     }
 }
 
@@ -1247,7 +1586,7 @@ public static class ActivityPicture
             }
             catch (Exception ex) when (ex is FormatException or NotSupportedException or IOException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
             {
-                CopilotLog.Warn("The drawing picture could not be shown in the panel", ex);
+                CopilotLog.Warn("The view picture could not be shown in the panel", ex);
             }
         }
 
